@@ -72,6 +72,11 @@ export default function RegisterPage() {
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
+          {/* Honeypot fields — hidden from real users, bots auto-fill them */}
+          <div style={{ position: 'absolute', left: '-9999px', opacity: 0, height: 0, overflow: 'hidden' }} aria-hidden="true">
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" />
+            <input type="text" name="phone" tabIndex={-1} autoComplete="off" />
+          </div>
           <div className="auth-field">
             <label className="auth-label" htmlFor="username">
               Username
