@@ -5,6 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import '../styles/profile.css';
 import AnimatedPasswordInput from '../components/AnimatedPasswordInput';
+import ConfirmModal from '../components/ConfirmModal';
+import ThemeToggle from '../components/ThemeToggle';
 
 const API = process.env.REACT_APP_API_URL || '';
 
@@ -43,6 +45,8 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [avatarUrl, setAvatarUrl] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [confirmRemoveAvatar, setConfirmRemoveAvatar] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
 
   useEffect(() => {
     Promise.allSettled([
@@ -106,14 +110,18 @@ export default function ProfilePage() {
   };
 
   const handleRemoveAvatar = async () => {
+    setRemovingAvatar(true);
     try {
       await api.delete('/api/profile/avatar');
       setAvatarUrl(null);
+      setConfirmRemoveAvatar(false);
       await refreshSession();
       toast.success('Profile picture removed.');
     } catch (err) {
       console.error('Avatar remove failed:', err);
       toast.error('Failed to remove profile picture.');
+    } finally {
+      setRemovingAvatar(false);
     }
   };
 
@@ -200,6 +208,7 @@ export default function ProfilePage() {
           <Link to="/leaderboard" className="prof-nav-link">Leaderboard</Link>
           <Link to="/pricing" className="prof-nav-link">Pricing</Link>
           <Link to="/feedback" className="prof-nav-link">Feedback</Link>
+          <ThemeToggle compact />
           <button className="prof-logout-btn" onClick={handleLogout}>Log Out</button>
         </div>
       </nav>
@@ -245,7 +254,7 @@ export default function ProfilePage() {
               {avatarUrl && (
                 <button
                   className="prof-avatar-remove"
-                  onClick={handleRemoveAvatar}
+                  onClick={() => setConfirmRemoveAvatar(true)}
                   title="Remove profile picture"
                 >
                   ✕
@@ -276,7 +285,7 @@ export default function ProfilePage() {
               {avatarUrl && (
                 <button
                   className="prof-option-btn prof-option-btn--danger"
-                  onClick={handleRemoveAvatar}
+                  onClick={() => setConfirmRemoveAvatar(true)}
                 >
                   🗑️ Remove Picture
                 </button>
@@ -559,6 +568,16 @@ export default function ProfilePage() {
           </section>
         </>
       )}
+
+      <ConfirmModal
+        isOpen={confirmRemoveAvatar}
+        title="Remove Profile Picture?"
+        message="Your current profile picture will be removed and replaced with your initials."
+        confirmLabel="Remove Picture"
+        busy={removingAvatar}
+        onConfirm={handleRemoveAvatar}
+        onCancel={() => setConfirmRemoveAvatar(false)}
+      />
     </div>
   );
 }

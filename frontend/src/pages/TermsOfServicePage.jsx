@@ -1,19 +1,21 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
 import SEOHead from '../components/SEOHead';
+import { StickySubNav } from '../components/SiteChrome';
 import '../styles/theme.css';
 import '../styles/legal.css';
 
 export default function TermsOfServicePage() {
-  const navigate = useNavigate();
-
   return (
     <div className="legal-page">
       <SEOHead title="Terms of Service" description="DebateForge terms of service — rules and guidelines for using our platform." path="/terms" />
+      <StickySubNav
+        backTo="/"
+        backLabel="← Home"
+        onOpenSearch={() => window.dispatchEvent(new CustomEvent('df:open-search'))}
+      />
       <div className="legal-container">
-        <button className="legal-back" onClick={() => navigate('/')}>← Back</button>
         <h1 className="legal-title">Terms of Service</h1>
-        <div className="legal-updated">Last updated: November 2026</div>
+        <div className="legal-updated">Last updated: November 29, 2026</div>
 
         <div className="legal-note">
           📝 This is a template terms of service. Please consult a legal professional for your final terms.

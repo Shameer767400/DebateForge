@@ -1,11 +1,14 @@
-import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import PageLoader from './components/PageLoader';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastContainer from './components/ToastContainer';
+import SiteChrome from './components/SiteChrome';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { captureUtmParams } from './utils/analytics';
 
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -39,18 +42,33 @@ import BottomNav from './components/BottomNav';
 import { Analytics } from '@vercel/analytics/react';
 
 
+function RouteTracker() {
+  const location = useLocation();
+  useEffect(() => {
+    captureUtmParams(location.search);
+  }, [location.search]);
+  return null;
+}
+
 function App() {
   return (
     <ErrorBoundary>
-      <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <ToastContainer />
-            <BottomNav />
-            <Analytics />
-            <PageLoader>
-              <Suspense fallback={null}>
-                <Routes>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <a href="#main-content" className="skip-to-content">
+                Skip to main content
+              </a>
+              <RouteTracker />
+              <ToastContainer />
+              <BottomNav />
+              <SiteChrome />
+              <Analytics />
+              <PageLoader>
+                <main id="main-content" tabIndex={-1} style={{ outline: 'none' }}>
+                  <Suspense fallback={null}>
+                    <Routes>
                   <Route path="/" element={<LandingPage />} />
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
@@ -140,12 +158,14 @@ function App() {
                   </Route>
 
                   <Route path="*" element={<NotFoundPage />} />
-                </Routes>
-              </Suspense>
-            </PageLoader>
-          </BrowserRouter>
-        </AuthProvider>
-      </ToastProvider>
+                    </Routes>
+                  </Suspense>
+                </main>
+              </PageLoader>
+            </BrowserRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

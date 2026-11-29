@@ -17,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useApi } from '../hooks/useApi';
 import SEOHead from '../components/SEOHead';
+import { StickySubNav } from '../components/SiteChrome';
 import { trackEvent } from '../utils/analytics';
 import '../styles/theme.css';
 import '../styles/pricing.css';
@@ -505,11 +506,15 @@ export default function PricingPage() {
         description="Simple, transparent pricing for DebateForge. Start free, try the ₹49 24-Hour Pass, or upgrade to Pro for unlimited debates via UPI and cards."
         path="/pricing"
       />
+      {/* ── STICKY HEADER ── */}
+      <StickySubNav
+        backTo={user ? '/dashboard' : '/'}
+        backLabel="← Back"
+        onOpenSearch={() => window.dispatchEvent(new CustomEvent('df:open-search'))}
+      />
+
       {/* ── HEADER ── */}
       <header className="pricing-header">
-        <button className="pricing-back" onClick={() => navigate(user ? '/dashboard' : '/')}>
-          ← Back
-        </button>
         <div className="pricing-hero">
           <div className="pricing-badge">Simple, Transparent Pricing</div>
           <h1 className="pricing-title">
@@ -518,6 +523,9 @@ export default function PricingPage() {
           <p className="pricing-subtitle">
             Start free. Scale when you're ready. Pay securely with UPI, Cards, or Net Banking.
           </p>
+          <div style={{ marginTop: '-24px', marginBottom: '24px' }}>
+            <span className="df-last-updated">Last updated: November 29, 2026</span>
+          </div>
 
           {/* Billing toggle */}
           <div className="pricing-toggle">
@@ -721,12 +729,17 @@ export default function PricingPage() {
             <div
               key={i}
               className={`faq-item ${openFaq === i ? 'faq-item--open' : ''}`}
-              onClick={() => setOpenFaq(openFaq === i ? null : i)}
             >
-              <div className="faq-question">
+              <button
+                type="button"
+                className="faq-question"
+                style={{ width: '100%', background: 'transparent', border: 'none', textAlign: 'left' }}
+                aria-expanded={openFaq === i}
+                onClick={() => setOpenFaq(openFaq === i ? null : i)}
+              >
                 <span>{item.q}</span>
-                <span className="faq-chevron">{openFaq === i ? '−' : '+'}</span>
-              </div>
+                <span className="faq-chevron" aria-hidden="true">{openFaq === i ? '−' : '+'}</span>
+              </button>
               {openFaq === i && (
                 <div className="faq-answer">{item.a}</div>
               )}

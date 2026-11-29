@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
 import ShareDebateModal from '../components/ShareDebateModal';
+import CopyButton from '../components/CopyButton';
 import '../styles/theme.css';
 import '../styles/history.css';
 
@@ -318,6 +319,18 @@ export default function DebateHistoryPage() {
                           >
                             📥 Download Report Card
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="action-btn"
+                          >
+                            🖨️ Print Report
+                          </button>
+                          <CopyButton
+                            text={`DebateForge Report — "${detail.topicSnapshot || 'Debate'}"\nResult: ${detail.winner === 'user' ? 'WIN' : detail.winner === 'ai' ? 'LOSS' : 'DRAW'} | Score: ${detail.userFinalScore ?? '—'} | Format: ${(detail.format || 'freeform').replace(/_/g, ' ')}`}
+                            label="Copy Summary"
+                            className="action-btn"
+                          />
                           <button
                             onClick={() => setShareDebate(detail)}
                             className="action-btn action-btn--share"

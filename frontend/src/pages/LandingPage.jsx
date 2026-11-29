@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { apiService } from '../services/api.service';
 import InteractiveSparringDemo from '../components/InteractiveSparringDemo';
 import SEOHead from '../components/SEOHead';
+import ThemeToggle from '../components/ThemeToggle';
+import FaqAccordion from '../components/FaqAccordion';
+import { LANDING_FAQ_ITEMS } from '../data/siteCatalog';
 import '../styles/landing.css';
 
 const FEATURES = [
@@ -35,6 +38,20 @@ export default function LandingPage() {
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [menuOpen, setMenuOpen] = useState(false);
   const [liveReviews, setLiveReviews] = useState([]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  const openSearch = () => {
+    setMenuOpen(false);
+    window.dispatchEvent(new CustomEvent('df:open-search'));
+  };
 
   /* ── Particle canvas ── */
   useEffect(() => {
@@ -140,16 +157,36 @@ export default function LandingPage() {
           <a href="#features" className="lp-nav-link" onClick={() => setMenuOpen(false)}>Features</a>
           <button className="lp-nav-link lp-footer-btn" onClick={() => { navigate('/gd-topics'); setMenuOpen(false); }}>GD Topics</button>
           <button className="lp-nav-link lp-footer-btn" onClick={() => { navigate('/pricing'); setMenuOpen(false); }}>Pricing</button>
+          <a href="#faq" className="lp-nav-link" onClick={() => setMenuOpen(false)}>FAQ</a>
           <button className="lp-nav-link lp-footer-btn" onClick={() => { navigate('/about'); setMenuOpen(false); }}>About</button>
           <div className="lp-nav-mobile-only">
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+              <button type="button" className="df-search-btn" style={{ flex: 1, justifyContent: 'center' }} onClick={openSearch}>
+                🔍 Search Site &amp; Topics
+              </button>
+              <ThemeToggle />
+            </div>
             <button className="lp-nav-signin" onClick={() => { navigate('/login'); setMenuOpen(false); }}>Sign In</button>
             <button className="lp-nav-cta" onClick={() => { navigate('/register'); setMenuOpen(false); }}>Start Free</button>
           </div>
         </div>
         <div className="lp-nav-actions">
+          <button
+            type="button"
+            className="df-search-btn"
+            onClick={openSearch}
+            aria-label="Search site"
+            title="Search site (Cmd/Ctrl + K)"
+            data-testid="navbar-search-btn"
+          >
+            <span aria-hidden="true">🔍</span>
+            <span>Search</span>
+            <kbd className="df-search-kbd">⌘K</kbd>
+          </button>
+          <ThemeToggle compact />
           <button className="lp-nav-signin" onClick={() => navigate('/login')}>Sign In</button>
           <button className="lp-nav-cta" onClick={() => navigate('/register')}>Start Free</button>
-          <button className="lp-hamburger" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle Navigation">
+          <button className="lp-hamburger" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle Navigation" aria-expanded={menuOpen}>
             {menuOpen ? '✕' : '☰'}
           </button>
         </div>
@@ -320,6 +357,13 @@ export default function LandingPage() {
           </button>
         </div>
       </section>
+
+      {/* ══════════ EXPANDABLE FAQ ══════════ */}
+      <FaqAccordion
+        items={LANDING_FAQ_ITEMS}
+        title="Frequently Asked Questions"
+        subtitle="Everything debaters and college candidates ask before their first round."
+      />
 
       {/* ══════════ CTA BANNER ══════════ */}
       <section className="lp-cta-banner landing-reveal">
