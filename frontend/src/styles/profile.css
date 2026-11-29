@@ -890,6 +890,22 @@
   }
 }
 
+/* ── Single-line navbar alignment on desktop ── */
+.prof-nav-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px 14px;
+}
+
+.prof-nav-back,
+.prof-nav-link,
+.prof-logout-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 @media (max-width: 768px) {
   .prof-page {
     padding-bottom: 80px !important; /* spacing for bottom nav */

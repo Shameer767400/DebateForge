@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -8,6 +10,7 @@ import CopyButton from '../components/CopyButton';
 import ConfirmModal from '../components/ConfirmModal';
 import FaqAccordion from '../components/FaqAccordion';
 import SiteChrome from '../components/SiteChrome';
+import StreakBadge from '../components/StreakBadge';
 import { LANDING_FAQ_ITEMS } from '../data/siteCatalog';
 
 const mockNavigate = vi.fn();
@@ -142,5 +145,43 @@ describe('Site Chrome & UX Components', () => {
 
     expect(screen.queryByTestId('cookie-banner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('floating-contact-btn')).not.toBeInTheDocument();
+  });
+
+  it('StreakBadge and Light Mode CSS overrides cover all high-contrast bright theme surfaces', () => {
+    document.documentElement.dataset.theme = 'light';
+
+    render(<StreakBadge streak={{ current: 1, longest: 4, freezeUsed: false }} />);
+    expect(screen.getByText('day streak')).toBeInTheDocument();
+    expect(screen.getByText('Best: 4 days')).toBeInTheDocument();
+    expect(screen.getByText('1/3 to next milestone')).toBeInTheDocument();
+
+    const stylesDir = path.resolve(__dirname, '../styles');
+    const pagesDir = path.resolve(__dirname, '../pages');
+    const lightCss = fs.readFileSync(path.join(stylesDir, 'light-theme.css'), 'utf8');
+    const profileCss = fs.readFileSync(path.join(stylesDir, 'profile.css'), 'utf8');
+    const profilePage = fs.readFileSync(path.join(pagesDir, 'ProfilePage.jsx'), 'utf8');
+    const lobbyPage = fs.readFileSync(path.join(pagesDir, 'LobbyPage.jsx'), 'utf8');
+    const dashboardPage = fs.readFileSync(path.join(pagesDir, 'DashboardPage.jsx'), 'utf8');
+
+    for (const requiredSelector of [
+      '.admin-sidebar',
+      '.admin-filter-select',
+      '.activity-dot',
+      '.daily-challenge-text',
+      '.streak-label',
+      '.lobby-usage-pill--pro',
+      '.format-card',
+      '.format-name',
+      '.lobby-start--ready',
+      '.prof-achievement--locked',
+    ]) {
+      expect(lightCss).toContain(requiredSelector);
+    }
+
+    expect(profileCss).toContain('white-space: nowrap');
+    expect(profilePage).toContain('color="var(--accent-score)"');
+    expect(profilePage).not.toContain("color: 'rgba(255,255,255,0.5)'");
+    expect(lobbyPage).not.toContain("style={{ color: '#00ff87'");
+    expect(dashboardPage).not.toContain("style={{ color: '#00ff87'");
   });
 });
