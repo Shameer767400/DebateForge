@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const rateLimit = require('express-rate-limit');
+const { rateLimitKeyGenerator } = require('../utils/clientIp');
 const { protect } = require('../middleware/auth.middleware');
 const { requireRole } = require('../middleware/rbac.middleware');
 const ctrl = require('../controllers/feedback.controller');
@@ -10,6 +11,7 @@ const feedbackLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   message: { error: 'Too many feedback submissions. Please try again later.' },
 });
 

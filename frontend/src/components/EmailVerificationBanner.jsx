@@ -19,7 +19,7 @@ export default function EmailVerificationBanner() {
         '/api/auth/resend-verification-otp',
         {},
         {
-          baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5001',
+          baseURL: process.env.REACT_APP_API_URL || '',
           withCredentials: true,
         }
       );

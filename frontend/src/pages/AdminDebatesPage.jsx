@@ -9,7 +9,7 @@ import AdminStatCard from '../components/admin/AdminStatCard';
 import AdminDataTable from '../components/admin/AdminDataTable';
 import AdminStatusBadge from '../components/admin/AdminStatusBadge';
 
-const API = process.env.REACT_APP_API_URL || 'http://localhost:5001';
+const API = process.env.REACT_APP_API_URL || '';
 
 const TOOLTIP_STYLE = {
   contentStyle: {

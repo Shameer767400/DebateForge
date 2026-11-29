@@ -27,6 +27,7 @@ const swaggerSpec   = require('./config/swagger.config');
 
 const { scheduleNotificationJobs } = require('./jobs/notifications.job');
 const secLogger = require('./services/security-logger.service');
+const { rateLimitKeyGenerator } = require('./utils/clientIp');
 const aiOrchestrator = require('./services/aiOrchestrator.service');
 
 const initWebSocket = require('./websocket/index');
@@ -85,10 +86,12 @@ app.disable('x-powered-by');
    — Redirects HTTP → HTTPS when behind a proxy
 ═══════════════════════════════════════════ */
 if (IS_PROD) {
-  app.set('trust proxy', 1); // Trust first proxy (Nginx, CloudFlare, etc.)
+  // Behind Cloudflare -> Render -> Express (2 trusted proxy hops by default)
+  const parsedHops = Number.parseInt(process.env.TRUST_PROXY_HOPS || '2', 10);
+  app.set('trust proxy', Number.isFinite(parsedHops) && parsedHops >= 0 ? parsedHops : 2);
 
   app.use((req, res, next) => {
-    if (req.headers['x-forwarded-proto'] !== 'https') {
+    if (req.path !== '/health' && req.headers['x-forwarded-proto'] !== 'https') {
       return res.redirect(301, `https://${req.headers.host}${req.url}`);
     }
     return next();
@@ -209,6 +212,7 @@ app.use(rateLimit({
   max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   skip: (req) => IS_TEST || req.path === '/health', // never rate-limit health check or tests
   handler: rateLimitHandler('global'),
 }));
@@ -219,6 +223,7 @@ const authLimiter = rateLimit({
   max: 80,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   store: createRateLimitStore('auth'),
   skip: skipInTest,
   handler: rateLimitHandler('auth'),
@@ -230,6 +235,7 @@ const registrationLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   store: createRateLimitStore('reg'),
   skip: skipInTest,
   handler: rateLimitHandler('registration'),
@@ -241,6 +247,7 @@ const passwordResetLimiter = rateLimit({
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   store: createRateLimitStore('pwreset'),
   skip: skipInTest,
   handler: rateLimitHandler('password-reset'),
@@ -252,6 +259,7 @@ const debateCreationLimiter = rateLimit({
   max: 150,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   store: createRateLimitStore('debate'),
   skip: skipInTest,
   handler: rateLimitHandler('debate-creation'),
@@ -263,6 +271,7 @@ const topicProposalLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   store: createRateLimitStore('topic'),
   skip: skipInTest,
   handler: rateLimitHandler('topic-proposal'),
@@ -274,6 +283,7 @@ const uploadLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   store: createRateLimitStore('upload'),
   skip: skipInTest,
   handler: rateLimitHandler('avatar-upload'),

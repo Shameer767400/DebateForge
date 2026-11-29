@@ -5,6 +5,7 @@ const rateLimit = require('express-rate-limit');
 
 const { protect } = require('../middleware/auth.middleware');
 const { requireRole } = require('../middleware/rbac.middleware');
+const { rateLimitKeyGenerator } = require('../utils/clientIp');
 const ctrl = require('../controllers/admin.controller');
 
 const router = express.Router();
@@ -18,6 +19,7 @@ const adminLimiter = rateLimit({
   max: 200,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
   message: { error: 'Too many admin requests, please try again later.' },
 });
 

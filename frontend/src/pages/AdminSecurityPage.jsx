@@ -8,7 +8,7 @@ import AdminStatusBadge from '../components/admin/AdminStatusBadge';
 import { useToast } from '../context/ToastContext';
 import SEOHead from '../components/SEOHead';
 
-const API = process.env.REACT_APP_API_URL || 'http://localhost:5001';
+const API = process.env.REACT_APP_API_URL || '';
 
 const LEVEL_BADGES = {
   INFO: 'info',

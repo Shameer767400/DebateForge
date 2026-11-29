@@ -14,6 +14,7 @@ const {
   resendVerificationOTP,
 } = require('../controllers/auth.controller');
 const { protect } = require('../middleware/auth.middleware');
+const { requireTurnstile } = require('../services/turnstile.service');
 
 const router = express.Router();
 
@@ -70,7 +71,7 @@ const router = express.Router();
  *       409:
  *         description: Email or username already taken
  */
-router.post('/register', register);
+router.post('/register', requireTurnstile('register'), register);
 
 /**
  * @swagger
@@ -103,7 +104,7 @@ router.post('/register', register);
  *       423:
  *         description: Account locked due to too many failed attempts
  */
-router.post('/login', login);
+router.post('/login', requireTurnstile('login'), login);
 
 /**
  * @swagger
@@ -139,7 +140,7 @@ router.post('/logout', logout);
  *       200:
  *         description: Reset email sent (returns 200 even if email not found for security)
  */
-router.post('/forgot-password', forgotPassword);
+router.post('/forgot-password', requireTurnstile('forgot_password'), forgotPassword);
 
 /**
  * @swagger

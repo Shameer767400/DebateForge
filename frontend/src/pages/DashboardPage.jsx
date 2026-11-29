@@ -116,7 +116,8 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isUpgraded = searchParams.get('upgraded') === 'true';
-  const upgradedPlan = (searchParams.get('plan') || 'pro').toUpperCase();
+  const rawUpgradedPlan = (searchParams.get('plan') || 'pro').toLowerCase();
+  const upgradedPlan = rawUpgradedPlan === 'day_pass' ? '24-HOUR PASS' : rawUpgradedPlan.toUpperCase();
 
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState(null);
@@ -361,12 +362,32 @@ export default function DashboardPage() {
                 <Trend value={profile?.avgScoreTrend} />
               </div>
               <div className="stat-card" style={{ border: subscription?.isPaid ? '1px solid rgba(0, 170, 255, 0.4)' : '1px solid rgba(0, 255, 135, 0.3)' }}>
-                <div className="stat-value" style={{ color: subscription?.isPaid ? '#00aaff' : '#00ff87', fontSize: '1.4rem' }}>
-                  {subscription?.isPaid ? 'PRO' : `${subscription?.usage?.debatesRemaining ?? (Math.max(0, 5 - (subscription?.usage?.debatesUsed ?? 0)))} / 5`}
-                </div>
-                <div className="stat-label">
-                  {subscription?.isPaid ? 'Unlimited Debates' : 'Free Debates Left'}
-                </div>
+                {(() => {
+                  const paidLabel = subscription?.isPaid
+                    ? (subscription.plan === 'pro' && subscription.billingCycle === 'daily'
+                      ? '24H PASS'
+                      : (subscription.plan || 'pro').toUpperCase())
+                    : null;
+                  const limit = subscription?.usage?.debatesLimit ?? 5;
+                  const used = subscription?.usage?.debatesThisMonth ?? subscription?.usage?.debatesUsed ?? 0;
+                  const remaining = subscription?.usage?.debatesRemaining ?? Math.max(0, limit - used);
+                  const validUntil = subscription?.isPaid && subscription?.currentPeriodEnd
+                    ? new Date(subscription.currentPeriodEnd).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+                    : null;
+
+                  return (
+                    <>
+                      <div className="stat-value" style={{ color: subscription?.isPaid ? '#00aaff' : '#00ff87', fontSize: '1.4rem' }}>
+                        {subscription?.isPaid ? paidLabel : `${remaining} / ${limit}`}
+                      </div>
+                      <div className="stat-label">
+                        {subscription?.isPaid
+                          ? (validUntil ? `Unlimited · Ends ${validUntil}` : 'Unlimited Debates')
+                          : 'Free Debates Left'}
+                      </div>
+                    </>
+                  );
+                })()}
                 {!subscription?.isPaid && (
                   <Link to="/pricing" style={{ fontSize: '0.74rem', color: '#00ff87', textDecoration: 'none', fontWeight: 700, marginTop: 4, display: 'inline-block' }}>
                     ⚡ Upgrade (Pass ₹49)

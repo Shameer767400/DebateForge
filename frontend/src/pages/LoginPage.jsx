@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import SEOHead from '../components/SEOHead';
 import '../styles/auth.css';
 import AnimatedPasswordInput from '../components/AnimatedPasswordInput';
+import TurnstileWidget, { getTurnstileSiteKey } from '../components/TurnstileWidget';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -13,6 +14,8 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const { login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -21,6 +24,10 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setError('Please complete the security check before continuing.');
+      return;
+    }
     setLoading(true);
     // Add a small delay to prevent flickering for fast responses
     setTimeout(() => setShowLoading(true), 100);
@@ -28,7 +35,7 @@ export default function LoginPage() {
     try {
       const res = await axios.post(
         '/api/auth/login',
-        { email, password },
+        turnstileToken ? { email, password, turnstileToken } : { email, password },
         { baseURL: process.env.REACT_APP_API_URL || '', withCredentials: true }
       );
       login(res.data.token, res.data.user);
@@ -56,6 +63,8 @@ export default function LoginPage() {
       const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'Login failed. Please try again.';
       setError(msg);
       toast.error(msg);
+      setTurnstileToken('');
+      setTurnstileReset((n) => n + 1);
     } finally {
       // Add delay to ensure smooth transition
       setTimeout(() => {
@@ -125,6 +134,14 @@ export default function LoginPage() {
               Forgot Password?
             </Link>
           </div>
+
+          <TurnstileWidget
+            action="login"
+            resetSignal={turnstileReset}
+            onVerify={(token) => setTurnstileToken(token)}
+            onExpire={() => setTurnstileToken('')}
+            onError={() => setTurnstileToken('')}
+          />
 
           <button
             className={`auth-submit ${loading ? 'loading' : ''}`}

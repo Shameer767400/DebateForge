@@ -7,7 +7,7 @@ import {
 import AdminPageHeader from '../components/admin/AdminPageHeader';
 import AdminStatCard from '../components/admin/AdminStatCard';
 
-const API = process.env.REACT_APP_API_URL || 'http://localhost:5001';
+const API = process.env.REACT_APP_API_URL || '';
 
 const TOOLTIP_STYLE = {
   contentStyle: {

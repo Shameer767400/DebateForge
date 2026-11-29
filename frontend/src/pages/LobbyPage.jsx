@@ -352,7 +352,7 @@ export default function LobbyPage() {
             <div className="lobby-usage-pill lobby-usage-pill--free">
               <span className="lobby-usage-icon">🎯</span>
               <span className="lobby-usage-text">
-                Free Plan: <strong>{billingInfo.usage?.debatesRemaining ?? (Math.max(0, 5 - (billingInfo.usage?.debatesUsed ?? 0)))} of {billingInfo.usage?.debatesLimit ?? 5} free debates</strong> remaining this month
+                Free Plan: <strong>{billingInfo.usage?.debatesRemaining ?? Math.max(0, (billingInfo.usage?.debatesLimit ?? 5) - (billingInfo.usage?.debatesThisMonth ?? billingInfo.usage?.debatesUsed ?? 0))} of {billingInfo.usage?.debatesLimit ?? 5} free debates</strong> remaining this month
               </span>
               <Link to="/pricing" className="lobby-upgrade-cta">
                 ⚡ Upgrade (Day Pass ₹49 / Pro ₹999)
