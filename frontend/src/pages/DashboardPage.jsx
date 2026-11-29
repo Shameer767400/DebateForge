@@ -25,6 +25,7 @@ import { useApi } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
 import StreakBadge from '../components/StreakBadge';
 import { usePushNotifications } from '../hooks/usePushNotifications';
+import ThemeToggle from '../components/ThemeToggle';
 import '../styles/theme.css';
 import '../styles/dashboard.css';
 import '../styles/streak.css';
@@ -298,6 +299,7 @@ export default function DashboardPage() {
             <Link to="/feedback" className="dash-nav-desktop-link">Feedback</Link>
             <Link to="/profile" className="dash-nav-desktop-link">Profile</Link>
           </div>
+          <ThemeToggle compact />
           <span className="dash-elo-badge">{elo} ELO</span>
           <button className="dash-new-btn" onClick={() => navigate('/lobby')}>
             ⚔ New Debate

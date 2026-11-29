@@ -1,0 +1,563 @@
+/* ══════════════════════════════════════════════════════════════════
+   Global Site Chrome: Skip Link, Scroll Progress, Back to Top,
+   Theme Toggle, Cookie Banner, Site Search Modal, Confirm Modal,
+   Copy Button, Floating Contact, Sticky Subnav, & FAQ Accordion
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ── 12. Skip to Main Content ── */
+.skip-to-content {
+  position: fixed;
+  top: -120px;
+  left: 16px;
+  z-index: 10050;
+  padding: 10px 18px;
+  background: linear-gradient(135deg, #00ff87, #00aaff);
+  color: #04070d;
+  font-family: var(--font-ui, monospace);
+  font-size: 0.82rem;
+  font-weight: 800;
+  border-radius: 8px;
+  text-decoration: none;
+  box-shadow: 0 10px 28px rgba(0, 255, 135, 0.35);
+  transition: top 0.18s ease;
+}
+
+.skip-to-content:focus {
+  top: 14px;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* ── 8. Scroll Progress Bar ── */
+.df-scroll-progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 9500;
+  pointer-events: none;
+  background: transparent;
+}
+
+.df-scroll-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #00ff87 0%, #00aaff 60%, #ffcc00 100%);
+  box-shadow: 0 0 8px rgba(0, 255, 135, 0.5);
+  transition: width 0.08s linear;
+}
+
+/* ── 1. Theme Toggle Button ── */
+.df-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.df-theme-toggle:hover,
+.df-theme-toggle:focus-visible {
+  border-color: var(--accent-user, #00ff87);
+  color: var(--accent-user, #00ff87);
+  transform: translateY(-1px);
+  background: rgba(0, 255, 135, 0.08);
+}
+
+.df-theme-toggle--compact {
+  padding: 7px 10px;
+}
+
+/* ── 11. Sticky Sub-Navigation Header for Public/Info Pages ── */
+.df-sticky-subnav {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  background: rgba(10, 10, 15, 0.84);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+:root[data-theme="light"] .df-sticky-subnav {
+  background: rgba(248, 250, 252, 0.88);
+  border-bottom-color: rgba(15, 23, 42, 0.1);
+}
+
+.df-sticky-subnav-left,
+.df-sticky-subnav-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ── 18. Last Updated Badge ── */
+.df-last-updated {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+}
+
+:root[data-theme="light"] .df-last-updated {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+/* ── 9. Reusable Copy Button ── */
+.df-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.df-copy-btn:hover,
+.df-copy-btn:focus-visible {
+  border-color: var(--accent-blue, #00aaff);
+  color: var(--accent-blue, #00aaff);
+  background: rgba(0, 170, 255, 0.1);
+  transform: translateY(-1px);
+}
+
+.df-copy-btn--copied {
+  border-color: var(--accent-user, #00ff87) !important;
+  color: var(--accent-user, #00ff87) !important;
+  background: rgba(0, 255, 135, 0.12) !important;
+}
+
+/* ── 4. Back to Top & 20. Floating Contact Buttons ── */
+.df-floating-dock {
+  position: fixed;
+  right: 20px;
+  bottom: 22px;
+  z-index: 940;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.df-floating-dock > * {
+  pointer-events: auto;
+}
+
+.df-back-to-top {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 255, 135, 0.35);
+  background: var(--bg-card, #12121a);
+  color: var(--accent-user, #00ff87);
+  font-size: 1rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: all 0.2s ease;
+}
+
+.df-back-to-top:hover,
+.df-back-to-top:focus-visible {
+  transform: translateY(-2px);
+  background: var(--accent-user, #00ff87);
+  color: #050a10;
+  box-shadow: 0 10px 26px rgba(0, 255, 135, 0.35);
+}
+
+.df-contact-fab {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 170, 255, 0.45);
+  background: linear-gradient(135deg, rgba(16, 20, 32, 0.96), rgba(14, 24, 42, 0.96));
+  color: #e2e8f0;
+  font-family: var(--font-ui, monospace);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  transition: all 0.2s ease;
+}
+
+:root[data-theme="light"] .df-contact-fab {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+}
+
+.df-contact-fab:hover,
+.df-contact-fab:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--accent-user, #00ff87);
+  box-shadow: 0 12px 28px rgba(0, 170, 255, 0.28);
+}
+
+.df-contact-popover {
+  width: min(310px, calc(100vw - 32px));
+  background: var(--bg-card, #12121a);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-family: var(--font-ui, sans-serif);
+}
+
+.df-contact-popover-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.df-contact-popover-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.df-contact-close {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 2px 6px;
+}
+
+.df-contact-links {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.df-contact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  font-size: 0.78rem;
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+a.df-contact-row:hover,
+button.df-contact-row:hover {
+  border-color: var(--accent-user, #00ff87);
+  background: rgba(0, 255, 135, 0.06);
+}
+
+/* ── 2. Cookie Consent Banner ── */
+.df-cookie-banner {
+  position: fixed;
+  left: 16px;
+  bottom: 18px;
+  z-index: 950;
+  width: min(430px, calc(100vw - 32px));
+  background: var(--bg-card, #12121a);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.df-cookie-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.df-cookie-btn {
+  padding: 6px 13px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: var(--text-secondary);
+  transition: all 0.2s;
+}
+
+.df-cookie-btn:hover {
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+}
+
+.df-cookie-btn--primary {
+  background: linear-gradient(135deg, #00ff87, #00aaff);
+  color: #03070d;
+  border: none;
+}
+
+.df-cookie-btn--primary:hover {
+  color: #03070d;
+  opacity: 0.92;
+}
+
+/* ── 3. Site Search Modal ── */
+.df-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.df-search-btn:hover,
+.df-search-btn:focus-visible {
+  border-color: var(--accent-blue, #00aaff);
+  color: var(--text-primary);
+}
+
+.df-search-kbd {
+  font-size: 0.68rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+  opacity: 0.75;
+}
+
+.df-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(2, 4, 10, 0.72);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 72px 16px 24px;
+}
+
+.df-search-modal,
+.df-confirm-modal {
+  width: min(600px, 100%);
+  background: var(--bg-card, #12121a);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  color: var(--text-primary);
+}
+
+.df-confirm-modal {
+  width: min(430px, 100%);
+  padding: 22px;
+  align-self: center;
+  margin-top: -40px;
+}
+
+.df-search-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+.df-search-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.95rem;
+  outline: none;
+}
+
+.df-search-results {
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.df-search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s;
+}
+
+.df-search-item:hover,
+.df-search-item--active {
+  background: rgba(0, 255, 135, 0.1);
+}
+
+.df-search-item-meta {
+  font-size: 0.7rem;
+  color: var(--accent-user, #00ff87);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+/* ── 15 & 16. Inline Form Status Banners ── */
+.df-form-alert {
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  margin-bottom: 14px;
+  line-height: 1.45;
+}
+
+.df-form-alert--error {
+  background: rgba(255, 51, 102, 0.12);
+  border: 1px solid rgba(255, 51, 102, 0.35);
+  color: #ff6b8b;
+}
+
+.df-form-alert--success {
+  background: rgba(0, 255, 135, 0.12);
+  border: 1px solid rgba(0, 255, 135, 0.35);
+  color: #00ff87;
+}
+
+:root[data-theme="light"] .df-form-alert--error {
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .df-form-alert--success {
+  color: #047857;
+}
+
+/* ── 19. Shared Expandable FAQ Section (Landing & Pricing) ── */
+.df-faq-section {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 60px 24px 72px;
+  position: relative;
+  z-index: 1;
+}
+
+.df-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.df-faq-item {
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.025);
+  overflow: hidden;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.df-faq-item:hover,
+.df-faq-item--open {
+  border-color: rgba(0, 255, 135, 0.35);
+  background: rgba(0, 255, 135, 0.04);
+}
+
+.df-faq-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.df-faq-answer {
+  padding: 0 20px 16px;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  line-height: 1.65;
+}
+
+/* ── Mobile positioning above BottomNav (72px) ── */
+@media (max-width: 768px) {
+  .df-floating-dock {
+    right: 12px;
+    bottom: 80px;
+  }
+
+  .df-cookie-banner {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: 80px;
+  }
+
+  .df-sticky-subnav {
+    padding: 10px 14px;
+  }
+
+  .df-search-kbd {
+    display: none;
+  }
+}

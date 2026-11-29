@@ -1,7 +1,7 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { trackEvent, trackPageView } from '../utils/analytics';
+import { trackEvent, trackPageView, captureUtmParams, getStoredUtmParams } from '../utils/analytics';
 import SEOHead from '../components/SEOHead';
 
 describe('GA4 analytics helpers & SEOHead', () => {
@@ -10,11 +10,15 @@ describe('GA4 analytics helpers & SEOHead', () => {
   beforeEach(() => {
     originalGtag = window.gtag;
     delete window.__dfInitialPageViewTracked;
+    window.sessionStorage?.clear();
+    window.localStorage?.clear();
   });
 
   afterEach(() => {
     window.gtag = originalGtag;
     delete window.__dfInitialPageViewTracked;
+    window.sessionStorage?.clear();
+    window.localStorage?.clear();
   });
 
   it('no-ops safely when window.gtag is not defined', () => {
@@ -62,5 +66,28 @@ describe('GA4 analytics helpers & SEOHead', () => {
         page_title: 'About | DebateForge',
       })
     );
+  });
+
+  it('captures UTM parameters and attaches them automatically to analytics events', () => {
+    const spy = vi.fn();
+    window.gtag = spy;
+
+    const captured = captureUtmParams('?utm_source=reddit&utm_medium=social&utm_campaign=launch&ref=r_developersindia');
+    expect(captured).toMatchObject({
+      utm_source: 'reddit',
+      utm_medium: 'social',
+      utm_campaign: 'launch',
+      ref: 'r_developersindia',
+    });
+    expect(getStoredUtmParams().utm_source).toBe('reddit');
+
+    trackEvent('sign_up', { method: 'email' });
+    expect(spy).toHaveBeenCalledWith('event', 'sign_up', expect.objectContaining({
+      method: 'email',
+      utm_source: 'reddit',
+      utm_medium: 'social',
+      utm_campaign: 'launch',
+      referral_code: 'r_developersindia',
+    }));
   });
 });

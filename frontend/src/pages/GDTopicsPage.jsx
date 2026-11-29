@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import SEOHead from '../components/SEOHead';
+import CopyButton from '../components/CopyButton';
+import { StickySubNav } from '../components/SiteChrome';
 import '../styles/theme.css';
 import '../styles/about.css';
 
@@ -147,15 +149,21 @@ export default function GDTopicsPage() {
         path="/gd-topics"
       />
 
+      <StickySubNav
+        backTo={user ? '/lobby' : '/'}
+        backLabel={user ? '← Back to Lobby' : '← Back to Home'}
+        onOpenSearch={() => window.dispatchEvent(new CustomEvent('df:open-search'))}
+      />
+
       <div className="about-header" style={{ maxWidth: '960px' }}>
-        <button className="about-back" onClick={() => navigate(user ? '/lobby' : '/')}>
-          ← Back to {user ? 'Lobby' : 'Home'}
-        </button>
         <div className="about-hero">
           <h1 className="about-title">Campus Placement GD Topics (2026)</h1>
           <p className="about-tagline" style={{ maxWidth: '640px' }}>
             Structured <strong>For</strong> &amp; <strong>Against</strong> talking points, recruiter tips, and instant 4-seat AI Group Discussion practice in English and Telugu.
           </p>
+          <div style={{ marginTop: '12px' }}>
+            <span className="df-last-updated">Last updated: November 29, 2026</span>
+          </div>
         </div>
       </div>
 
@@ -186,22 +194,28 @@ export default function GDTopicsPage() {
           <article key={item.id} className="about-section">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
               <span className="about-section-label" style={{ margin: 0 }}>{item.category}</span>
-              <button
-                type="button"
-                onClick={() => handlePracticeTopic(item.title)}
-                style={{
-                  padding: '6px 14px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #00e5ff 0%, #00ff87 100%)',
-                  color: '#050c18',
-                  fontWeight: 800,
-                  fontSize: '0.78rem',
-                  cursor: 'pointer',
-                }}
-              >
-                🎙️ Practice in AI GD Arena →
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <CopyButton
+                  text={`${item.title}\n\nFOR:\n- ${item.forPoints.join('\n- ')}\n\nAGAINST:\n- ${item.againstPoints.join('\n- ')}`}
+                  label="Copy Notes"
+                />
+                <button
+                  type="button"
+                  onClick={() => handlePracticeTopic(item.title)}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #00e5ff 0%, #00ff87 100%)',
+                    color: '#050c18',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  🎙️ Practice in AI GD Arena →
+                </button>
+              </div>
             </div>
             <h2 style={{ marginBottom: '14px' }}>{item.title}</h2>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', marginBottom: '14px' }}>

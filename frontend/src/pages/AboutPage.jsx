@@ -1,12 +1,12 @@
 import React from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import SEOHead from '../components/SEOHead';
+import { StickySubNav } from '../components/SiteChrome';
 import '../styles/theme.css';
 import '../styles/about.css';
 
 export default function AboutPage() {
-  const navigate = useNavigate();
   const { user } = useAuth();
 
   return (
@@ -16,16 +16,21 @@ export default function AboutPage() {
         description="Learn about DebateForge, our mission to democratize debate skills through AI, and the founder behind the platform."
         path="/about"
       />
+      <StickySubNav
+        backTo={user ? '/dashboard' : '/'}
+        backLabel="← Back"
+        onOpenSearch={() => window.dispatchEvent(new CustomEvent('df:open-search'))}
+      />
 
       <div className="about-header">
-        <button className="about-back" onClick={() => navigate(user ? '/dashboard' : '/')}>
-          ← Back
-        </button>
         <div className="about-hero">
           <h1 className="about-title">About DebateForge</h1>
           <p className="about-tagline">
             Making debate skills accessible to everyone through the power of AI.
           </p>
+          <div style={{ marginTop: '12px' }}>
+            <span className="df-last-updated">Last updated: November 29, 2026</span>
+          </div>
         </div>
       </div>
 

@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { useToast } from '../context/ToastContext';
 import SEOHead from '../components/SEOHead';
+import ConfirmModal from '../components/ConfirmModal';
+import { StickySubNav } from '../components/SiteChrome';
 import '../styles/theme.css';
 import '../styles/feedback.css';
 
@@ -78,6 +80,10 @@ export default function FeedbackPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [formSuccess, setFormSuccess] = useState('');
 
   // Form state
   const [rating, setRating] = useState(0);
@@ -128,22 +134,35 @@ export default function FeedbackPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (rating < 1) { toast.error('Please select a rating'); return; }
-    if (reviewText.length < 10) { toast.error('Review must be at least 10 characters'); return; }
+    setFormError('');
+    setFormSuccess('');
+    if (rating < 1) {
+      setFormError('Please select a star rating before submitting.');
+      toast.error('Please select a rating');
+      return;
+    }
+    if (reviewText.trim().length < 10) {
+      setFormError('Review must be at least 10 characters.');
+      toast.error('Review must be at least 10 characters');
+      return;
+    }
 
     setSubmitting(true);
     try {
       if (editing && myFeedback) {
         await api.put('/api/feedback/me', { rating, reviewText, category, isPublic });
+        setFormSuccess('Your feedback has been updated.');
         toast.success('Feedback updated!');
       } else {
         await api.post('/api/feedback', { rating, reviewText, category, isPublic });
+        setFormSuccess('Thank you! Your feedback has been submitted.');
         toast.success('Thank you for your feedback!');
       }
       setEditing(false);
       await loadData();
     } catch (err) {
       const msg = err.response?.data?.error || 'Failed to submit feedback';
+      setFormError(msg);
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -151,7 +170,8 @@ export default function FeedbackPage() {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm('Delete your feedback? This cannot be undone.')) return;
+    setDeleting(true);
+    setFormError('');
     try {
       await api.delete('/api/feedback/me');
       setMyFeedback(null);
@@ -159,10 +179,15 @@ export default function FeedbackPage() {
       setReviewText('');
       setCategory('review');
       setIsPublic(false);
+      setConfirmDeleteOpen(false);
+      setFormSuccess('Your feedback has been deleted.');
       toast.success('Feedback deleted');
       await loadData();
     } catch (err) {
+      setFormError('Failed to delete feedback. Please try again.');
       toast.error('Failed to delete feedback');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -175,11 +200,13 @@ export default function FeedbackPage() {
         description="Share your DebateForge experience, suggest features, and read reviews from fellow debaters."
         path="/feedback"
       />
+      <StickySubNav
+        backTo={user ? '/dashboard' : '/'}
+        backLabel="← Back"
+        onOpenSearch={() => window.dispatchEvent(new CustomEvent('df:open-search'))}
+      />
 
       <div className="fb-header">
-        <button className="fb-back" onClick={() => navigate(user ? '/dashboard' : '/')}>
-          ← Back
-        </button>
         <div className="fb-hero">
           <h1 className="fb-title">Community Feedback</h1>
           <p className="fb-subtitle">
@@ -239,10 +266,10 @@ export default function FeedbackPage() {
               <div className="fb-own-review-label">Your Feedback</div>
               <ReviewCard review={myFeedback} />
               <div className="fb-actions">
-                <button className="fb-btn-edit" onClick={() => { setEditing(true); populateForm(myFeedback); }}>
+                <button className="fb-btn-edit" onClick={() => { setEditing(true); populateForm(myFeedback); setFormError(''); setFormSuccess(''); }}>
                   ✏️ Edit
                 </button>
-                <button className="fb-btn-delete" onClick={handleDelete}>
+                <button className="fb-btn-delete" onClick={() => setConfirmDeleteOpen(true)}>
                   🗑️ Delete
                 </button>
               </div>
@@ -252,8 +279,18 @@ export default function FeedbackPage() {
               <h2 className="fb-form-title">
                 {editing ? 'Edit Your Feedback' : 'Share Your Experience'}
               </h2>
+              {formError && (
+                <div className="df-form-alert df-form-alert--error" role="alert">
+                  {formError}
+                </div>
+              )}
+              {formSuccess && (
+                <div className="df-form-alert df-form-alert--success" role="status">
+                  {formSuccess}
+                </div>
+              )}
               <form onSubmit={handleSubmit}>
-                <StarRating value={rating} onChange={setRating} />
+                <StarRating value={rating} onChange={(val) => { setRating(val); setFormError(''); }} />
 
                 <select
                   className="fb-select"
@@ -319,6 +356,16 @@ export default function FeedbackPage() {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={confirmDeleteOpen}
+        title="Delete Feedback?"
+        message="This removes your review permanently and cannot be undone."
+        confirmLabel="Delete Feedback"
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 }

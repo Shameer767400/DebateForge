@@ -15,6 +15,7 @@ export default function ResetPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   const validate = () => {
     if (password.length < 8) {
@@ -47,8 +48,9 @@ export default function ResetPasswordPage() {
         { password },
         { baseURL: process.env.REACT_APP_API_URL || '' }
       );
+      setSuccessMsg(res.data.message || 'Password reset successfully! Redirecting to login…');
       toast.success(res.data.message || 'Password reset successfully!');
-      navigate('/login');
+      setTimeout(() => navigate('/login'), 1200);
     } catch (err) {
       const msg = err.response?.data?.error || 'Reset failed. The link may have expired.';
       setError(msg);
@@ -101,7 +103,12 @@ export default function ResetPasswordPage() {
             />
           </div>
 
-          {error && <p className="auth-error">{error}</p>}
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          {successMsg && (
+            <div className="df-form-alert df-form-alert--success" role="status">
+              {successMsg}
+            </div>
+          )}
 
           <button
             className="auth-submit"
