@@ -25,6 +25,7 @@ import { useApi } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
 import StreakBadge from '../components/StreakBadge';
 import { usePushNotifications } from '../hooks/usePushNotifications';
+import { useTheme } from '../context/ThemeContext';
 import ThemeToggle from '../components/ThemeToggle';
 import '../styles/theme.css';
 import '../styles/dashboard.css';
@@ -94,13 +95,13 @@ function ResultPill({ result }) {
 /* ──────────────────────────────────────────
    Custom radar tick
 ────────────────────────────────────────── */
-function RadarTick({ x, y, payload }) {
+function RadarTick({ x, y, payload, fill = 'rgba(255,255,255,0.55)' }) {
   return (
     <text
       x={x} y={y}
       textAnchor="middle"
       dominantBaseline="central"
-      fill="rgba(255,255,255,0.55)"
+      fill={fill}
       fontSize={11}
     >
       {payload.value}
@@ -114,6 +115,7 @@ function RadarTick({ x, y, payload }) {
 export default function DashboardPage() {
   const api = useApi();
   const { user } = useAuth();
+  const { isLight } = useTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isUpgraded = searchParams.get('upgraded') === 'true';
@@ -410,8 +412,8 @@ export default function DashboardPage() {
           <StreakBadge streak={streakData} />
 
           {/* Weekly Activity Grid */}
-          <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 16, padding: 16 }}>
-            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 12 }}>This Week</div>
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: 16 }}>
+            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 12 }}>This Week</div>
             <div className="activity-grid">
               {activityDots.map((dot, i) => (
                 <div
@@ -461,8 +463,8 @@ export default function DashboardPage() {
           <div className="chart-card">
             <ResponsiveContainer width="100%" height={340}>
               <RadarChart data={radarData} margin={{ top: 20, right: 30, bottom: 20, left: 30 }}>
-                <PolarGrid stroke="rgba(255,255,255,0.08)" />
-                <PolarAngleAxis dataKey="subject" tick={<RadarTick />} />
+                <PolarGrid stroke={isLight ? 'rgba(15,23,42,0.14)' : 'rgba(255,255,255,0.08)'} />
+                <PolarAngleAxis dataKey="subject" tick={<RadarTick fill={isLight ? '#475569' : 'rgba(255,255,255,0.55)'} />} />
                 <Radar
                   name="Frequency"
                   dataKey="count"
@@ -550,24 +552,24 @@ export default function DashboardPage() {
           <div className="chart-card">
             <ResponsiveContainer width="100%" height={260}>
               <LineChart data={trendData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <CartesianGrid strokeDasharray="3 3" stroke={isLight ? 'rgba(15,23,42,0.1)' : 'rgba(255,255,255,0.06)'} />
                 <XAxis
                   dataKey="n"
-                  tick={{ fill: 'rgba(255,255,255,0.35)', fontSize: 11 }}
-                  label={{ value: 'Debate #', position: 'insideBottom', offset: -4, fill: 'rgba(255,255,255,0.3)', fontSize: 11 }}
+                  tick={{ fill: isLight ? '#475569' : 'rgba(255,255,255,0.35)', fontSize: 11 }}
+                  label={{ value: 'Debate #', position: 'insideBottom', offset: -4, fill: isLight ? '#64748b' : 'rgba(255,255,255,0.3)', fontSize: 11 }}
                 />
                 <YAxis
                   domain={[0, 100]}
-                  tick={{ fill: 'rgba(255,255,255,0.35)', fontSize: 11 }}
+                  tick={{ fill: isLight ? '#475569' : 'rgba(255,255,255,0.35)', fontSize: 11 }}
                 />
                 <Tooltip
                   contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
                   labelFormatter={(v) => `Debate #${v}`}
                 />
                 <Legend
-                  wrapperStyle={{ fontSize: 12, paddingTop: 12, color: 'rgba(255,255,255,0.5)' }}
+                  wrapperStyle={{ fontSize: 12, paddingTop: 12, color: isLight ? '#475569' : 'rgba(255,255,255,0.5)' }}
                 />
-                <Line type="monotone" dataKey="Score" stroke="#00FF87" strokeWidth={3} dot={{ r: 3, fill: '#181826' }} activeDot={{ r: 6 }} />
+                <Line type="monotone" dataKey="Score" stroke={isLight ? '#059669' : '#00FF87'} strokeWidth={3} dot={{ r: 3, fill: isLight ? '#ffffff' : '#181826' }} activeDot={{ r: 6 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>

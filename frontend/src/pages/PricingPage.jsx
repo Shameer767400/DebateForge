@@ -608,7 +608,7 @@ export default function PricingPage() {
         >
           <div className="in-app-banner-icon">✅</div>
           <div className="in-app-banner-content">
-            <div className="in-app-banner-title" style={{ color: '#00ff87' }}>
+            <div className="in-app-banner-title" style={{ color: 'var(--accent-user)' }}>
               Active Plan: {formatSubscriptionTitle(currentSub)}
             </div>
             <div className="in-app-banner-desc">
@@ -687,7 +687,7 @@ export default function PricingPage() {
                   )}
                 </button>
                 {isBlockedCrossTier && (
-                  <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginTop: '-10px', marginBottom: '12px' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center', marginTop: '-10px', marginBottom: '12px' }}>
                     Available after current {formatSubscriptionTitle(currentSub)} pass expires
                   </div>
                 )}
