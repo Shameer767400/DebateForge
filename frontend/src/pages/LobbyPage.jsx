@@ -106,9 +106,9 @@ const LANGUAGES = [
 ];
 
 const DIFF_COLORS = {
-  easy: '#00ff87',
-  medium: '#ffcc00',
-  hard: '#ff3366',
+  easy: 'var(--accent-user)',
+  medium: 'var(--accent-score)',
+  hard: 'var(--accent-ai)',
 };
 
 const MAX_CUSTOM_TOPIC_LEN = 150;
@@ -325,7 +325,7 @@ export default function LobbyPage() {
         <div className="lobby-user" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div className="lobby-desktop-links">
             {user?.role && String(user.role).replace(/["'\\]/g, '').trim().toLowerCase() === 'admin' && (
-              <Link to="/admin" className="lobby-nav-desktop-link" style={{ color: '#00ff87', fontWeight: 700 }}>🛡️ Admin</Link>
+              <Link to="/admin" className="lobby-nav-desktop-link" style={{ color: 'var(--accent-user)', fontWeight: 700 }}>🛡️ Admin</Link>
             )}
             <Link to="/dashboard" className="lobby-nav-desktop-link">Dashboard</Link>
             <Link to="/leaderboard" className="lobby-nav-desktop-link">Leaderboard</Link>
@@ -654,10 +654,10 @@ export default function LobbyPage() {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
               <div>
-                <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#00e5ff', margin: 0 }}>
+                <h3 className="gd-room-join-title" style={{ fontSize: '1rem', fontWeight: 700, color: '#00e5ff', margin: 0 }}>
                   👥 Campus GD Round Table · 4-Seat Room
                 </h3>
-                <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '4px 0 0 0' }}>
+                <p className="gd-room-join-sub" style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '4px 0 0 0' }}>
                   Start a table as host, or join your classmates with their 6-character room code. Vacant seats automatically fill with AI candidates!
                 </p>
               </div>
@@ -665,6 +665,7 @@ export default function LobbyPage() {
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <input
                 type="text"
+                className="gd-room-join-input"
                 placeholder="Enter Room Code (e.g. GD4A2F)"
                 value={joinRoomCode}
                 onChange={(e) => setJoinRoomCode(e.target.value.toUpperCase())}
@@ -684,6 +685,7 @@ export default function LobbyPage() {
               />
               <button
                 type="button"
+                className={`gd-room-join-btn ${joinRoomCode.trim() ? 'gd-room-join-btn--ready' : ''}`}
                 disabled={!joinRoomCode.trim() || joiningRoom}
                 onClick={handleJoinByCode}
                 style={{

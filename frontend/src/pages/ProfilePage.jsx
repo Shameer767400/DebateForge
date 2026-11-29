@@ -202,7 +202,7 @@ export default function ProfilePage() {
         <Link to="/lobby" className="retro-back-link">← Back to Lobby</Link>
         <div className="prof-nav-links">
           {user?.role && String(user.role).replace(/["'\\]/g, '').trim().toLowerCase() === 'admin' && (
-            <Link to="/admin" className="prof-nav-link" style={{ color: '#00ff87', fontWeight: 700 }}>🛡️ Admin Dashboard</Link>
+            <Link to="/admin" className="prof-nav-link" style={{ color: 'var(--accent-user)', fontWeight: 700 }}>🛡️ Admin Dashboard</Link>
           )}
           <Link to="/dashboard" className="prof-nav-link">Dashboard</Link>
           <Link to="/leaderboard" className="prof-nav-link">Leaderboard</Link>
@@ -419,24 +419,24 @@ export default function ProfilePage() {
               <StatCard value={`${winRate}%`} label="Win Rate" color="var(--accent-user)" />
               <StatCard value={avgScore} label="Avg Score" color="var(--accent-blue)" />
             </div>
-            <h3 className="prof-section-subtitle" style={{ marginTop: '20px', fontSize: '0.85rem', color: 'rgba(255,255,255,0.5)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+            <h3 className="prof-section-subtitle" style={{ marginTop: '20px', fontSize: '0.85rem', color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
               Per-Turn Averages
             </h3>
             <div className="prof-stats-row" style={{ marginTop: '10px' }}>
               <StatCard
                 value={profile?.stats?.avgLogic ?? '—'}
                 label="Logic"
-                color="#00ff87"
+                color="var(--accent-user)"
               />
               <StatCard
                 value={profile?.stats?.avgEvidence ?? '—'}
                 label="Evidence"
-                color="#00aaff"
+                color="var(--accent-blue)"
               />
               <StatCard
                 value={profile?.stats?.avgClarity ?? '—'}
                 label="Clarity"
-                color="#ffcc00"
+                color="var(--accent-score)"
               />
             </div>
           </section>

@@ -292,7 +292,7 @@ export default function DashboardPage() {
         <div className="dash-header-right">
           <div className="dash-desktop-links">
             {user?.role && String(user.role).replace(/["'\\]/g, '').trim().toLowerCase() === 'admin' && (
-              <Link to="/admin" className="dash-nav-desktop-link" style={{ color: '#00ff87', fontWeight: 700 }}>🛡️ Admin</Link>
+              <Link to="/admin" className="dash-nav-desktop-link" style={{ color: 'var(--accent-user)', fontWeight: 700 }}>🛡️ Admin</Link>
             )}
             <Link to="/lobby" className="dash-nav-desktop-link">Lobby</Link>
             <Link to="/leaderboard" className="dash-nav-desktop-link">Leaderboard</Link>
@@ -322,16 +322,16 @@ export default function DashboardPage() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            color: '#fff',
+            color: 'var(--text-primary)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <span style={{ fontSize: '2rem' }}>🎉</span>
             <div>
-              <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#00ff87' }}>
+              <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--accent-user)' }}>
                 Subscription Activated!
               </div>
-              <div style={{ fontSize: '0.88rem', color: 'rgba(255, 255, 255, 0.85)', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                 Welcome to DebateForge <strong>{upgradedPlan}</strong>! You now have unlimited debates, advanced judging, and priority AI feedback.
               </div>
             </div>
@@ -393,7 +393,7 @@ export default function DashboardPage() {
                   );
                 })()}
                 {!subscription?.isPaid && (
-                  <Link to="/pricing" style={{ fontSize: '0.74rem', color: '#00ff87', textDecoration: 'none', fontWeight: 700, marginTop: 4, display: 'inline-block' }}>
+                  <Link to="/pricing" style={{ fontSize: '0.74rem', color: 'var(--accent-user)', textDecoration: 'none', fontWeight: 700, marginTop: 4, display: 'inline-block' }}>
                     ⚡ Upgrade (Pass ₹49)
                   </Link>
                 )}
