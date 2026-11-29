@@ -102,15 +102,7 @@ function log(level, category, message, meta = {}) {
    Helper functions for common security events
 ═══════════════════════════════════════════ */
 
-/**
- * Extract client IP from request — handles proxies (X-Forwarded-For).
- */
-function getClientIP(req) {
-  return req.headers['x-forwarded-for']?.split(',')[0]?.trim()
-    || req.connection?.remoteAddress
-    || req.ip
-    || 'unknown';
-}
+const { getClientIP } = require('../utils/clientIp');
 
 /* ── Auth events ── */
 

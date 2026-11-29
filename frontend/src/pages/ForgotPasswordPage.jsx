@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import SEOHead from '../components/SEOHead';
+import TurnstileWidget, { getTurnstileSiteKey } from '../components/TurnstileWidget';
 import '../styles/auth.css';
 
 export default function ForgotPasswordPage() {
@@ -9,22 +10,30 @@ export default function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setError('Please complete the security check before continuing.');
+      return;
+    }
     setLoading(true);
 
     try {
       await axios.post(
         '/api/auth/forgot-password',
-        { email },
+        turnstileToken ? { email, turnstileToken } : { email },
         { baseURL: process.env.REACT_APP_API_URL || '' }
       );
       setSent(true);
     } catch (err) {
       const msg = err.response?.data?.error || 'Something went wrong. Please try again.';
       setError(msg);
+      setTurnstileToken('');
+      setTurnstileReset((n) => n + 1);
     } finally {
       setLoading(false);
     }
@@ -80,6 +89,14 @@ export default function ForgotPasswordPage() {
           </div>
 
           {error && <p className="auth-error">{error}</p>}
+
+          <TurnstileWidget
+            action="forgot_password"
+            resetSignal={turnstileReset}
+            onVerify={(token) => setTurnstileToken(token)}
+            onExpire={() => setTurnstileToken('')}
+            onError={() => setTurnstileToken('')}
+          />
 
           <button
             className="auth-submit"

@@ -37,6 +37,10 @@ export default defineConfig(({ mode }) => {
           ws: true,
           changeOrigin: true,
         },
+        '/uploads': {
+          target: 'http://localhost:5001',
+          changeOrigin: true,
+        },
       },
     },
     build: {

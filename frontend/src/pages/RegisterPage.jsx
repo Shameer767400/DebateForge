@@ -7,6 +7,7 @@ import SEOHead from '../components/SEOHead';
 import { trackEvent } from '../utils/analytics';
 import '../styles/auth.css';
 import AnimatedPasswordInput from '../components/AnimatedPasswordInput';
+import TurnstileWidget, { getTurnstileSiteKey } from '../components/TurnstileWidget';
 
 export default function RegisterPage() {
   const [username, setUsername] = useState('');
@@ -16,6 +17,8 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const { login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -67,6 +70,11 @@ export default function RegisterPage() {
       return;
     }
 
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setError('Please complete the security check before creating your account.');
+      return;
+    }
+
     setLoading(true);
     // Add a small delay to prevent flickering for fast responses
     setTimeout(() => setShowLoading(true), 100);
@@ -74,8 +82,8 @@ export default function RegisterPage() {
     try {
       const res = await axios.post(
         '/api/auth/register',
-        { username, email, password },
-        { baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5001', withCredentials: true }
+        turnstileToken ? { username, email, password, turnstileToken } : { username, email, password },
+        { baseURL: process.env.REACT_APP_API_URL || '', withCredentials: true }
       );
       login(res.data.token, res.data.user);
       trackEvent('sign_up', { method: 'email' });
@@ -98,6 +106,8 @@ export default function RegisterPage() {
       const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'Registration failed. Please try again.';
       setError(msg);
       toast.error(msg);
+      setTurnstileToken('');
+      setTurnstileReset((n) => n + 1);
     } finally {
       // Add delay to ensure smooth transition
       setTimeout(() => {
@@ -214,6 +224,14 @@ export default function RegisterPage() {
           </div>
 
           {error && <p className="auth-error">{error}</p>}
+
+          <TurnstileWidget
+            action="register"
+            resetSignal={turnstileReset}
+            onVerify={(token) => setTurnstileToken(token)}
+            onExpire={() => setTurnstileToken('')}
+            onError={() => setTurnstileToken('')}
+          />
 
           <button
             className={`auth-submit ${loading ? 'loading' : ''}`}

@@ -6,7 +6,7 @@ import { useToast } from '../context/ToastContext';
 import '../styles/profile.css';
 import AnimatedPasswordInput from '../components/AnimatedPasswordInput';
 
-const API = process.env.REACT_APP_API_URL || 'http://localhost:5001';
+const API = process.env.REACT_APP_API_URL || '';
 
 const ACHIEVEMENTS_CATALOGUE = [
   { id: 'first_debate',      icon: '⚔️',  name: 'First Blood',      desc: 'Complete your first debate' },

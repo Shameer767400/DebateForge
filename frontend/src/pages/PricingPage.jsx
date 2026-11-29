@@ -10,7 +10,7 @@
  * @module pages/PricingPage
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
@@ -204,16 +204,78 @@ function loadRazorpayScript() {
   });
 }
 
+/**
+ * Verifies a completed Razorpay payment on the server, retrying once on transient
+ * network/5xx errors (e.g. mobile UPI app-switching) and checking webhook status fallback.
+ */
+async function verifyPaymentWithRecovery(apiClient, payload) {
+  try {
+    const verifyRes = await apiClient.post('/api/billing/verify-payment', payload);
+    if (verifyRes.data?.success) {
+      return { verified: true, via: 'direct' };
+    }
+    return {
+      verified: false,
+      error: verifyRes.data?.error || 'Payment verification failed',
+    };
+  } catch (err) {
+    const status = err?.response?.status;
+    if (status && status >= 400 && status < 500) {
+      return {
+        verified: false,
+        error: err.response?.data?.error || 'Payment verification failed. Please contact support.',
+      };
+    }
+
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const retryRes = await apiClient.post('/api/billing/verify-payment', payload);
+      if (retryRes.data?.success) {
+        return { verified: true, via: 'retry' };
+      }
+    } catch {
+      // Fall through to webhook subscription check
+    }
+
+    try {
+      const subRes = await apiClient.get('/api/billing/subscription');
+      if (subRes.data?.isPaid) {
+        return { verified: true, via: 'webhook' };
+      }
+    } catch {
+      // Ignore fallback subscription check failure
+    }
+
+    return {
+      verified: false,
+      error:
+        err.response?.data?.error ||
+        'Payment verification timed out. If money was debited, your pass activates automatically within minutes.',
+    };
+  }
+}
+
+function formatSubscriptionTitle(sub) {
+  if (!sub?.isPaid) return '';
+  if (sub.plan === 'pro' && sub.billingCycle === 'daily') return '24-Hour Pro Pass';
+  if (sub.plan === 'institution') return 'Institution';
+  if (sub.plan === 'enterprise') return 'Enterprise';
+  return 'Pro';
+}
+
 export default function PricingPage() {
   const navigate = useNavigate();
   const { user, refreshSession } = useAuth();
   const toast = useToast();
   const api = useApi();
+  const apiRef = useRef(api);
+  apiRef.current = api;
 
   const [billing, setBilling] = useState('monthly'); // 'monthly' | 'yearly'
   const [loading, setLoading] = useState(null);       // plan id currently processing
   const [openFaq, setOpenFaq] = useState(null);
   const [remotePricing, setRemotePricing] = useState(null);
+  const [currentSub, setCurrentSub] = useState(null);
   const [inAppInfo] = useState(() => detectInAppBrowser());
   const [dismissInAppNotice, setDismissInAppNotice] = useState(false);
 
@@ -229,6 +291,21 @@ export default function PricingPage() {
       .catch(() => { /* keep static fallback prices */ });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setCurrentSub(null);
+      return undefined;
+    }
+    let active = true;
+    apiRef.current
+      .get('/api/billing/subscription')
+      .then((res) => {
+        if (active) setCurrentSub(res.data);
+      })
+      .catch(() => { /* non-critical subscription status check */ });
+    return () => { active = false; };
+  }, [user]);
 
   const handleOpenExternal = () => {
     if (typeof window === 'undefined') return;
@@ -328,8 +405,8 @@ export default function PricingPage() {
             try {
               toast.info('Verifying payment with bank…');
 
-              // 4. Verify payment on server
-              const verifyRes = await api.post('/api/billing/verify-payment', {
+              // 4. Verify payment on server (with retry + webhook fallback recovery)
+              const verification = await verifyPaymentWithRecovery(apiRef.current, {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
@@ -337,7 +414,7 @@ export default function PricingPage() {
                 billingCycle: effectiveBillingCycle,
               });
 
-              if (verifyRes.data?.success) {
+              if (verification.verified) {
                 trackEvent('purchase', {
                   transaction_id: response.razorpay_payment_id || orderData.orderId,
                   currency: orderData.currency || 'INR',
@@ -357,7 +434,7 @@ export default function PricingPage() {
                 }
                 navigate('/dashboard?upgraded=true&plan=' + plan.id);
               } else {
-                toast.error(verifyRes.data?.error || 'Payment verification failed');
+                toast.error(verification.error || 'Payment verification failed');
               }
             } catch (vErr) {
               console.error('[Pricing] Verification error:', vErr);
@@ -510,12 +587,59 @@ export default function PricingPage() {
         </div>
       )}
 
+      {/* ── ACTIVE PASS STATUS BANNER ── */}
+      {currentSub?.isPaid && (
+        <div
+          className="in-app-browser-banner"
+          style={{
+            borderColor: 'rgba(0, 255, 135, 0.35)',
+            background: 'rgba(0, 255, 135, 0.08)',
+          }}
+          role="status"
+          data-testid="active-subscription-banner"
+        >
+          <div className="in-app-banner-icon">✅</div>
+          <div className="in-app-banner-content">
+            <div className="in-app-banner-title" style={{ color: '#00ff87' }}>
+              Active Plan: {formatSubscriptionTitle(currentSub)}
+            </div>
+            <div className="in-app-banner-desc">
+              {currentSub.currentPeriodEnd
+                ? `Valid until ${new Date(currentSub.currentPeriodEnd).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}. Purchasing the same tier extends your expiry time automatically.`
+                : 'Your unlimited access pass is active.'}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── PLAN GRID ── */}
       <section className="pricing-grid-section">
         <div className="pricing-grid">
           {PLANS.map((plan) => {
             const savings = getSavings(plan);
             const isLoading = loading === plan.id;
+            const effectivePlanId = plan.isDayPass ? 'pro' : plan.id;
+            const isCurrentPass = Boolean(
+              currentSub?.isPaid &&
+              ((plan.isDayPass && currentSub.plan === 'pro' && currentSub.billingCycle === 'daily') ||
+                (!plan.isDayPass && plan.id === currentSub.plan && currentSub.billingCycle !== 'daily'))
+            );
+            const canExtendSameTier = Boolean(
+              currentSub?.isPaid &&
+              plan.ctaAction === 'checkout' &&
+              currentSub.plan === effectivePlanId
+            );
+            const isBlockedCrossTier = Boolean(
+              currentSub?.isPaid &&
+              plan.ctaAction === 'checkout' &&
+              currentSub.plan !== 'free' &&
+              currentSub.plan !== effectivePlanId
+            );
+            const ctaText = isCurrentPass
+              ? 'Extend Current Pass'
+              : canExtendSameTier
+                ? 'Add Time to Pass'
+                : plan.cta;
 
             return (
               <div
@@ -551,9 +675,14 @@ export default function PricingPage() {
                   {isLoading ? (
                     <span className="cta-spinner" />
                   ) : (
-                    plan.cta
+                    ctaText
                   )}
                 </button>
+                {isBlockedCrossTier && (
+                  <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginTop: '-10px', marginBottom: '12px' }}>
+                    Available after current {formatSubscriptionTitle(currentSub)} pass expires
+                  </div>
+                )}
 
                 <ul className="plan-features">
                   {plan.features.map((f, i) => (
