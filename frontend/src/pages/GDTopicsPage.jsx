@@ -177,9 +177,9 @@ export default function GDTopicsPage() {
               style={{
                 padding: '7px 14px',
                 borderRadius: '999px',
-                border: filter === cat ? '1px solid #00ff87' : '1px solid rgba(255,255,255,0.14)',
-                background: filter === cat ? 'rgba(0, 255, 135, 0.14)' : 'rgba(255,255,255,0.03)',
-                color: filter === cat ? '#00ff87' : '#cbd5e1',
+                border: filter === cat ? '1px solid var(--accent-user)' : '1px solid var(--border)',
+                background: filter === cat ? 'rgba(0, 255, 135, 0.14)' : 'var(--bg-card)',
+                color: filter === cat ? 'var(--accent-user)' : 'var(--text-secondary)',
                 fontWeight: 700,
                 fontSize: '0.8rem',
                 cursor: 'pointer',
@@ -220,20 +220,20 @@ export default function GDTopicsPage() {
             <h2 style={{ marginBottom: '14px' }}>{item.title}</h2>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', marginBottom: '14px' }}>
               <div>
-                <div style={{ color: '#00ff87', fontWeight: 800, fontSize: '0.78rem', marginBottom: '6px' }}>👍 KEY POINTS FOR</div>
-                <ul style={{ margin: 0, paddingLeft: '18px', color: '#cbd5e1', fontSize: '0.88rem', lineHeight: 1.55 }}>
+                <div style={{ color: 'var(--accent-user)', fontWeight: 800, fontSize: '0.78rem', marginBottom: '6px' }}>👍 KEY POINTS FOR</div>
+                <ul style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: 1.55 }}>
                   {item.forPoints.map((pt, i) => <li key={i}>{pt}</li>)}
                 </ul>
               </div>
               <div>
-                <div style={{ color: '#ffaa00', fontWeight: 800, fontSize: '0.78rem', marginBottom: '6px' }}>👎 KEY POINTS AGAINST</div>
-                <ul style={{ margin: 0, paddingLeft: '18px', color: '#cbd5e1', fontSize: '0.88rem', lineHeight: 1.55 }}>
+                <div style={{ color: 'var(--accent-score)', fontWeight: 800, fontSize: '0.78rem', marginBottom: '6px' }}>👎 KEY POINTS AGAINST</div>
+                <ul style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: 1.55 }}>
                   {item.againstPoints.map((pt, i) => <li key={i}>{pt}</li>)}
                 </ul>
               </div>
             </div>
-            <div style={{ fontSize: '0.82rem', color: '#94a3b8', background: 'rgba(0, 229, 255, 0.06)', borderLeft: '3px solid #00e5ff', padding: '8px 12px', borderRadius: '6px' }}>
-              <strong style={{ color: '#00e5ff' }}>💡 Recruiter Tip:</strong> {item.recruiterTip}
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', background: 'rgba(2, 132, 199, 0.08)', borderLeft: '3px solid var(--accent-blue)', padding: '8px 12px', borderRadius: '6px' }}>
+              <strong style={{ color: 'var(--accent-blue)' }}>💡 Recruiter Tip:</strong> {item.recruiterTip}
             </div>
           </article>
         ))}

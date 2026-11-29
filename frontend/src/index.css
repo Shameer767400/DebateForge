@@ -1,4 +1,5 @@
 @import './styles/theme.css';
+@import './styles/light-theme.css';
 
 /* ── Global mobile-safe reset ── */
 *,

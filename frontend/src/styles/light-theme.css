@@ -1,0 +1,561 @@
+/* ══════════════════════════════════════════════════════════════════
+   LIGHT THEME OVERRIDES (html[data-theme="light"])
+   Uses html[data-theme="light"] specificity so lazy-loaded page CSS
+   chunks never override light-mode readability.
+   ══════════════════════════════════════════════════════════════════ */
+
+html[data-theme="light"] {
+  --bg-primary: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f5f9;
+  --accent-user: #059669;
+  --accent-ai: #e11d48;
+  --accent-score: #d97706;
+  --accent-blue: #0284c7;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border: rgba(15, 23, 42, 0.12);
+  --border-user: rgba(5, 150, 105, 0.35);
+  --border-ai: rgba(225, 29, 72, 0.25);
+  --shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+html[data-theme="light"] body,
+html[data-theme="light"] .df-center,
+html[data-theme="light"] .lp-page,
+html[data-theme="light"] .pricing-page,
+html[data-theme="light"] .about-page,
+html[data-theme="light"] .legal-page,
+html[data-theme="light"] .fb-page,
+html[data-theme="light"] .dash,
+html[data-theme="light"] .prof-page,
+html[data-theme="light"] .hist-page,
+html[data-theme="light"] .lb-page,
+html[data-theme="light"] .lobby,
+html[data-theme="light"] .debate-room {
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%) !important;
+  color: #0f172a !important;
+}
+
+/* ── Global Cards & Elevated Surfaces ── */
+html[data-theme="light"] .lp-how-card,
+html[data-theme="light"] .lp-feature-card,
+html[data-theme="light"] .lp-testimonial-card,
+html[data-theme="light"] .lp-feedback-banner,
+html[data-theme="light"] .lp-cta-banner,
+html[data-theme="light"] .demo-card,
+html[data-theme="light"] .demo-result-panel,
+html[data-theme="light"] .pricing-card,
+html[data-theme="light"] .faq-item,
+html[data-theme="light"] .df-faq-item,
+html[data-theme="light"] .about-section,
+html[data-theme="light"] .about-founder,
+html[data-theme="light"] .legal-section,
+html[data-theme="light"] .legal-contact,
+html[data-theme="light"] .fb-form-card,
+html[data-theme="light"] .fb-review-card,
+html[data-theme="light"] .auth-card,
+html[data-theme="light"] .stat-card,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .streak-badge,
+html[data-theme="light"] .daily-challenge,
+html[data-theme="light"] .push-banner,
+html[data-theme="light"] .topic-card,
+html[data-theme="light"] .side-btn,
+html[data-theme="light"] .diff-card,
+html[data-theme="light"] .history-item,
+html[data-theme="light"] .history-detail-box,
+html[data-theme="light"] .lb-table-wrap,
+html[data-theme="light"] .lb-user-rank-card,
+html[data-theme="light"] .prof-section,
+html[data-theme="light"] .prof-history-row,
+html[data-theme="light"] .df-cookie-banner,
+html[data-theme="light"] .df-search-modal,
+html[data-theme="light"] .df-confirm-modal,
+html[data-theme="light"] .df-contact-popover {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .lp-how-card:hover,
+html[data-theme="light"] .lp-feature-card:hover,
+html[data-theme="light"] .pricing-card:hover,
+html[data-theme="light"] .topic-card:hover,
+html[data-theme="light"] .history-item:hover {
+  background: #ffffff !important;
+  border-color: rgba(5, 150, 105, 0.4) !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.1) !important;
+}
+
+/* ── Landing Page Navigation, Hero, Orb & Sections ── */
+html[data-theme="light"] .lp-canvas {
+  opacity: 0.18;
+}
+
+html[data-theme="light"] .lp-nav {
+  background: rgba(255, 255, 255, 0.88);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.04);
+}
+
+html[data-theme="light"] .lp-nav-logo-icon {
+  filter: none;
+}
+
+html[data-theme="light"] .lp-nav-logo-text,
+html[data-theme="light"] .lp-hero-accent,
+html[data-theme="light"] .lp-stat-value,
+html[data-theme="light"] .pricing-accent {
+  background: linear-gradient(125deg, #059669 0%, #0284c7 65%, #e11d48 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+html[data-theme="light"] .lp-nav-link,
+html[data-theme="light"] .lp-footer-link,
+html[data-theme="light"] .pricing-back,
+html[data-theme="light"] .about-back,
+html[data-theme="light"] .fb-back,
+html[data-theme="light"] .legal-back,
+html[data-theme="light"] .dash-nav-desktop-link,
+html[data-theme="light"] .history-nav-link,
+html[data-theme="light"] .lb-nav-link,
+html[data-theme="light"] .prof-nav-link {
+  color: #334155 !important;
+}
+
+html[data-theme="light"] .lp-nav-link:hover,
+html[data-theme="light"] .lp-footer-link:hover,
+html[data-theme="light"] .dash-nav-desktop-link:hover,
+html[data-theme="light"] .history-nav-link:hover,
+html[data-theme="light"] .lb-nav-link:hover,
+html[data-theme="light"] .prof-nav-link:hover {
+  color: #059669 !important;
+}
+
+html[data-theme="light"] .lp-nav-signin,
+html[data-theme="light"] .lp-btn-secondary {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+}
+
+html[data-theme="light"] .lp-nav-signin:hover,
+html[data-theme="light"] .lp-btn-secondary:hover {
+  border-color: #059669;
+  color: #059669;
+}
+
+html[data-theme="light"] .lp-nav-cta,
+html[data-theme="light"] .lp-btn-primary,
+html[data-theme="light"] .lp-feedback-banner-btn,
+html[data-theme="light"] .quick-join-btn--active,
+html[data-theme="light"] .custom-topic-proceed,
+html[data-theme="light"] .auth-submit,
+html[data-theme="light"] .about-cta-btn,
+html[data-theme="light"] .demo-submit-btn {
+  background: linear-gradient(135deg, #059669, #0284c7);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(5, 150, 105, 0.25);
+}
+
+html[data-theme="light"] .lp-nav-links.lp-nav-links--open {
+  background: rgba(248, 250, 252, 0.98);
+}
+
+html[data-theme="light"] .lp-hamburger {
+  color: #0f172a;
+}
+
+html[data-theme="light"] .lp-hero-title,
+html[data-theme="light"] .lp-section-title,
+html[data-theme="light"] .lp-how-title,
+html[data-theme="light"] .lp-feature-title,
+html[data-theme="light"] .lp-testimonial-name,
+html[data-theme="light"] .lp-cta-title,
+html[data-theme="light"] .demo-title,
+html[data-theme="light"] .demo-topic-name,
+html[data-theme="light"] .demo-result-title,
+html[data-theme="light"] .pricing-title,
+html[data-theme="light"] .plan-price,
+html[data-theme="light"] .faq-title,
+html[data-theme="light"] .faq-question,
+html[data-theme="light"] .enterprise-cta-title {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .lp-hero-sub,
+html[data-theme="light"] .lp-section-sub,
+html[data-theme="light"] .lp-how-desc,
+html[data-theme="light"] .lp-feature-desc,
+html[data-theme="light"] .lp-testimonial-quote,
+html[data-theme="light"] .lp-cta-sub,
+html[data-theme="light"] .lp-stat-label,
+html[data-theme="light"] .lp-hero-trust,
+html[data-theme="light"] .lp-testimonial-role,
+html[data-theme="light"] .lp-footer-copy,
+html[data-theme="light"] .demo-subtitle,
+html[data-theme="light"] .demo-controls-label,
+html[data-theme="light"] .demo-block-text,
+html[data-theme="light"] .demo-char-count,
+html[data-theme="light"] .pricing-subtitle,
+html[data-theme="light"] .plan-tagline,
+html[data-theme="light"] .plan-period,
+html[data-theme="light"] .faq-answer,
+html[data-theme="light"] .enterprise-cta-sub,
+html[data-theme="light"] .trust-label {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .lp-hero-badge,
+html[data-theme="light"] .pricing-badge,
+html[data-theme="light"] .demo-badge,
+html[data-theme="light"] .lp-testimonials-badge {
+  background: rgba(5, 150, 105, 0.08);
+  border-color: rgba(5, 150, 105, 0.25);
+  color: #047857;
+}
+
+html[data-theme="light"] .lp-section-label,
+html[data-theme="light"] .lp-how-step,
+html[data-theme="light"] .lp-testimonial-verified,
+html[data-theme="light"] .demo-topic-category,
+html[data-theme="light"] .pricing-toggle-save,
+html[data-theme="light"] .plan-savings,
+html[data-theme="light"] .plan-feature--yes .feature-check,
+html[data-theme="light"] .retro-back-link {
+  color: #047857 !important;
+}
+
+html[data-theme="light"] .lp-section--dark,
+html[data-theme="light"] .lp-stats-strip {
+  background: #edf2f7;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="light"] .lp-stat-item {
+  border-right-color: rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="light"] .lp-orb-ring {
+  border-color: rgba(5, 150, 105, 0.25);
+}
+
+html[data-theme="light"] .lp-orb-core {
+  background: linear-gradient(135deg, #059669, #0284c7, #e11d48);
+  box-shadow: 0 12px 36px rgba(5, 150, 105, 0.28);
+}
+
+html[data-theme="light"] .lp-chip {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="light"] .lp-chip--1 { color: #047857; border-color: rgba(5, 150, 105, 0.3); }
+html[data-theme="light"] .lp-chip--2 { color: #b45309; border-color: rgba(217, 119, 6, 0.35); }
+html[data-theme="light"] .lp-chip--3 { color: #0369a1; border-color: rgba(2, 132, 199, 0.35); }
+html[data-theme="light"] .lp-chip--4 { color: #be123c; border-color: rgba(225, 29, 72, 0.35); }
+
+html[data-theme="light"] .lp-footer {
+  border-top-color: rgba(15, 23, 42, 0.1);
+}
+
+/* ── Interactive Demo Tabs, Inputs & Blocks ── */
+html[data-theme="light"] .demo-topic-tab {
+  background: #f1f5f9;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  color: #334155;
+}
+
+html[data-theme="light"] .demo-topic-tab:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+html[data-theme="light"] .demo-topic-tab--active {
+  background: rgba(5, 150, 105, 0.1);
+  border-color: #059669;
+  color: #047857;
+}
+
+html[data-theme="light"] .demo-textarea,
+html[data-theme="light"] .auth-input,
+html[data-theme="light"] .char-display,
+html[data-theme="light"] .fb-select,
+html[data-theme="light"] .fb-textarea,
+html[data-theme="light"] .prof-bio-input,
+html[data-theme="light"] .custom-topic-input,
+html[data-theme="light"] .quick-join-input {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.16) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .demo-textarea::placeholder,
+html[data-theme="light"] .auth-input::placeholder,
+html[data-theme="light"] .char-placeholder,
+html[data-theme="light"] .quick-join-input::placeholder {
+  color: #64748b !important;
+}
+
+/* ── Pricing Page Specifics ── */
+html[data-theme="light"] .pricing-toggle {
+  background: #e2e8f0;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .pricing-toggle-btn {
+  color: #475569;
+}
+
+html[data-theme="light"] .pricing-toggle-btn--active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .plan-cta {
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] #pricing-cta-free {
+  background: #334155 !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] #pricing-cta-day_pass {
+  background: linear-gradient(135deg, #0284c7, #0369a1) !important;
+}
+
+html[data-theme="light"] #pricing-cta-pro {
+  background: linear-gradient(135deg, #059669, #047857) !important;
+}
+
+html[data-theme="light"] #pricing-cta-institution {
+  background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
+}
+
+html[data-theme="light"] #pricing-cta-enterprise {
+  background: linear-gradient(135deg, #d97706, #b45309) !important;
+}
+
+html[data-theme="light"] .pricing-card--featured {
+  border-color: rgba(5, 150, 105, 0.45) !important;
+  box-shadow: 0 10px 32px rgba(5, 150, 105, 0.12) !important;
+}
+
+html[data-theme="light"] .plan-name {
+  filter: saturate(1.15) brightness(0.72);
+}
+
+/* ── Debate Room, Lobby Formats, History & Legal/Feedback Polish ── */
+html[data-theme="light"] .lp-feedback-banner-text h3,
+html[data-theme="light"] .lp-testimonials-title,
+html[data-theme="light"] .about-section h2,
+html[data-theme="light"] .legal-section h2,
+html[data-theme="light"] .fb-form-title,
+html[data-theme="light"] .fb-reviews-title,
+html[data-theme="light"] .fb-review-name,
+html[data-theme="light"] .prof-section-title,
+html[data-theme="light"] .history-topic,
+html[data-theme="light"] .debate-topic-title,
+html[data-theme="light"] .podium-name {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .lp-feedback-banner-text p,
+html[data-theme="light"] .lp-testimonials-sub,
+html[data-theme="light"] .fb-review-text,
+html[data-theme="light"] .about-section p,
+html[data-theme="light"] .about-founder-bio,
+html[data-theme="light"] .legal-section p,
+html[data-theme="light"] .legal-section ul {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .debate-topbar,
+html[data-theme="light"] .debate-right,
+html[data-theme="light"] .debate-input-bar,
+html[data-theme="light"] .podium-card,
+html[data-theme="light"] .verdict-card,
+html[data-theme="light"] .lobby-format-card {
+  background: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .debate-topbar-title,
+html[data-theme="light"] .debate-text-input,
+html[data-theme="light"] .msg-bubble-text {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .debate-text-input {
+  background: #f8fafc !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+
+html[data-theme="light"] .legal-note {
+  background: rgba(217, 119, 6, 0.1);
+  border-color: rgba(217, 119, 6, 0.3);
+  color: #92400e;
+}
+
+html[data-theme="light"] .demo-block {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .demo-stance-btn {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+html[data-theme="light"] .demo-stance-btn--active-for {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: #059669;
+  color: #047857;
+}
+
+html[data-theme="light"] .demo-stance-btn--active-against {
+  background: rgba(225, 29, 72, 0.1);
+  border-color: #e11d48;
+  color: #be123c;
+}
+
+html[data-theme="light"] .fb-submit {
+  background: linear-gradient(135deg, #059669, #0284c7);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .pricing-badge-pill {
+  background: linear-gradient(135deg, #059669, #0284c7);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .plan-feature--no .feature-check {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+html[data-theme="light"] .trust-pill {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #334155;
+}
+
+html[data-theme="light"] .enterprise-cta-btn {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+/* ── Dashboard, Lobby, Leaderboard, History, Profile & Feedback ── */
+html[data-theme="light"] .lobby-quick-join-card {
+  background: linear-gradient(135deg, #ecfeff 0%, #ffffff 55%, #ecfdf5 100%) !important;
+  border: 1px solid rgba(2, 132, 199, 0.22) !important;
+}
+
+html[data-theme="light"] .lobby-random,
+html[data-theme="light"] .mode-toggle,
+html[data-theme="light"] .topic-pill,
+html[data-theme="light"] .pill--draw,
+html[data-theme="light"] .rank-badge--plain,
+html[data-theme="light"] .action-btn,
+html[data-theme="light"] .pagi-btn,
+html[data-theme="light"] .prof-option-btn,
+html[data-theme="light"] .df-search-btn,
+html[data-theme="light"] .df-theme-toggle,
+html[data-theme="light"] .df-copy-btn {
+  background: #f1f5f9 !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .df-copy-btn:hover,
+html[data-theme="light"] .df-search-btn:hover,
+html[data-theme="light"] .df-theme-toggle:hover,
+html[data-theme="light"] .prof-option-btn:hover {
+  background: #e2e8f0 !important;
+}
+
+html[data-theme="light"] .lb-table th {
+  background: #f8fafc;
+  color: #475569;
+  border-bottom-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .lb-row td {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+
+html[data-theme="light"] .lb-row:hover {
+  background: #f8fafc;
+}
+
+html[data-theme="light"] .podium-user,
+html[data-theme="light"] .prof-username,
+html[data-theme="light"] .history-title,
+html[data-theme="light"] .dash-title,
+html[data-theme="light"] .lobby-heading {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .transcript-bubble {
+  color: #0f172a;
+}
+
+/* ── BottomNav & SiteChrome Controls ── */
+html[data-theme="light"] .bottom-nav {
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .bottom-nav-item {
+  color: #475569;
+}
+
+html[data-theme="light"] .bottom-nav-item--active {
+  color: #059669;
+}
+
+html[data-theme="light"] .df-back-to-top {
+  background: #ffffff;
+  border-color: rgba(5, 150, 105, 0.35);
+  color: #059669;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+}
+
+html[data-theme="light"] .df-contact-row {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #0f172a;
+}
+
+html[data-theme="light"] .df-cookie-btn {
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #334155;
+}
+
+html[data-theme="light"] .df-cookie-btn--primary {
+  background: linear-gradient(135deg, #059669, #0284c7);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .in-app-browser-banner {
+  background: rgba(5, 150, 105, 0.08);
+  border-color: rgba(5, 150, 105, 0.3);
+  color: #0f172a;
+}
+
+html[data-theme="light"] .in-app-banner-desc {
+  color: #334155;
+}
