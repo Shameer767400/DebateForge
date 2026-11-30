@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useToast } from '../context/ToastContext';
 import SEOHead from '../components/SEOHead';
+import { sanitizeRedirectPath } from '../utils/safeRedirect';
 import '../styles/auth.css';
 
 export default function VerifyEmailOTPPage() {
@@ -86,7 +87,7 @@ export default function VerifyEmailOTPPage() {
   if (status === 'success') {
     let pendingRedirect = '';
     try {
-      pendingRedirect = sessionStorage.getItem('df_post_login_redirect') || '';
+      pendingRedirect = sanitizeRedirectPath(sessionStorage.getItem('df_post_login_redirect') || '');
     } catch { /* ignore */ }
     const ctaLabel = pendingRedirect.startsWith('/pricing')
       ? 'Continue to Pricing'
@@ -108,8 +109,8 @@ export default function VerifyEmailOTPPage() {
             onClick={() => {
               let savedRedirect = '';
               try {
-                savedRedirect = sessionStorage.getItem('df_post_login_redirect') || '';
-                if (savedRedirect) sessionStorage.removeItem('df_post_login_redirect');
+                savedRedirect = sanitizeRedirectPath(sessionStorage.getItem('df_post_login_redirect') || '');
+                sessionStorage.removeItem('df_post_login_redirect');
               } catch { /* ignore */ }
               navigate(savedRedirect || '/lobby');
             }}

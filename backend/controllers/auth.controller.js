@@ -118,17 +118,17 @@ async function register(req, res) {
       return res.status(200).json({ message: 'Registration successful' });
     }
 
-    if (!username || !isValidUsername(username)) {
+    if (typeof username !== 'string' || !isValidUsername(username)) {
       return res
         .status(400)
         .json({ error: 'Username must be 3-30 characters, alphanumeric or underscore only' });
     }
 
-    if (!email || !isValidEmail(email)) {
+    if (typeof email !== 'string' || !isValidEmail(email)) {
       return res.status(400).json({ error: 'Invalid email format' });
     }
 
-    if (!isStrongPassword(password)) {
+    if (typeof password !== 'string' || !isStrongPassword(password)) {
       return res.status(400).json({
         error: 'Password must be at least 8 characters with 1 uppercase letter, 1 number, and 1 special character',
       });
@@ -183,13 +183,14 @@ async function register(req, res) {
 
     setTokenCookie(res, token);
 
-    // Only expose demo verificationOTP if Resend is NOT configured (dev/sandbox fallback)
+    // Only expose demo verificationOTP in non-production environments when Resend is not configured
+    const isProd = process.env.NODE_ENV === 'production';
     const isLiveEmailConfigured = Boolean(process.env.RESEND_API_KEY);
     const responsePayload = {
       token,
       user: user.toSafeObject(),
     };
-    if (!isLiveEmailConfigured) {
+    if (!isProd && !isLiveEmailConfigured) {
       responsePayload.verificationOTP = verificationOTP;
     }
 
@@ -214,7 +215,7 @@ async function login(req, res) {
       return res.status(200).json({ message: 'Login successful' });
     }
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
@@ -399,7 +400,7 @@ async function changePassword(req, res) {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || !currentPassword || typeof newPassword !== 'string' || !newPassword) {
       return res.status(400).json({ error: 'Current password and new password are required' });
     }
 
@@ -439,7 +440,7 @@ async function forgotPassword(req, res) {
   try {
     const { email } = req.body;
 
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ error: 'Email is required' });
     }
 
@@ -474,7 +475,7 @@ async function resetPassword(req, res) {
     const { token } = req.params;
     const { password } = req.body;
 
-    if (!password) {
+    if (typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'New password is required' });
     }
 
@@ -521,7 +522,7 @@ async function verifyEmailOTP(req, res) {
   try {
     const { email, otp } = req.body;
 
-    if (!email || !otp) {
+    if (typeof email !== 'string' || typeof otp !== 'string' || !email || !otp) {
       return res.status(400).json({ error: 'Email and OTP are required' });
     }
 
@@ -590,7 +591,11 @@ async function resendVerificationOTP(req, res) {
     } catch (emailErr) {
       // eslint-disable-next-line no-console
       console.error('Failed to send verification email during resend:', emailErr.message);
-      // Fallback for sandboxed Resend or missing keys during testing
+      // Fallback only in non-production environments for sandboxed Resend / testing
+      const isProd = process.env.NODE_ENV === 'production';
+      if (isProd) {
+        return res.status(503).json({ error: 'Unable to send verification email right now. Please try again later.' });
+      }
       return res.status(200).json({
         message: 'Email delivery failed, but a new OTP was generated.',
         demoOTP: verificationOTP,
