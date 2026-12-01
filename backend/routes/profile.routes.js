@@ -10,6 +10,8 @@ const {
 } = require('../controllers/profile.controller');
 const { protect } = require('../middleware/auth.middleware');
 const { requireRole } = require('../middleware/rbac.middleware');
+const secLogger = require('../services/security-logger.service');
+const { getClientIP } = require('../utils/clientIp');
 
 const router = express.Router();
 
@@ -141,6 +143,16 @@ router.put('/bio', protect, updateBio);
  *         description: System statistics
  */
 router.get('/admin/system-stats', protect, requireRole(['admin']), (req, res) => {
+  secLogger.log({
+    level: 'INFO',
+    category: 'ADMIN_ACTION',
+    message: 'Admin viewed system stats',
+    ip: getClientIP(req),
+    actorId: req.user?.id,
+    actorUsername: req.user?.username,
+    method: req.method,
+    path: req.originalUrl,
+  });
   res.json({ message: 'Admin access granted', status: 'healthy' });
 });
 

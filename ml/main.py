@@ -49,10 +49,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("FRONTEND_URL", "http://localhost:3000").split(","),
+    allow_origins=[o.strip() for o in os.getenv("FRONTEND_URL", "http://localhost:3000").split(",") if o.strip()],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-ML-API-Key"],
 )
 
 def verify_ml_api_key(x_ml_api_key: Optional[str] = Header(None)):

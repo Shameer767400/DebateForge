@@ -42,8 +42,8 @@ const ALLOWED_ORIGINS = [
 function isOriginAllowed(origin) {
   if (!origin) return true; // server-to-server, curl, mobile apps
   if (ALLOWED_ORIGINS.includes(origin)) return true;
-  // Allow all Vercel deployments (preview branches & production)
-  if (/^https:\/\/[a-z0-9-]+(\.vercel\.app)$/i.test(origin) || /^https:\/\/.*\.vercel\.app$/i.test(origin)) {
+  // Allow only DebateForge Vercel deployments (preview branches & production)
+  if (/^https:\/\/debate-forge(?:-[a-z0-9-]+)*\.vercel\.app$/i.test(origin)) {
     return true;
   }
   return false;

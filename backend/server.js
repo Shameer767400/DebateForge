@@ -9,6 +9,7 @@ const http = require('http');
 const mongoose = require('mongoose');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
+const { sanitizeInput } = require('./middleware/sanitize.middleware');
 
 const connectDB = require('./config/database');
 const redisClient = require('./config/redis');
@@ -150,6 +151,9 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
+// Prevent NoSQL injection & prototype pollution (Express 5 compatible)
+app.use(sanitizeInput);
+
 // Structured access logging (combined format in prod, dev format in dev)
 app.use(morgan(IS_PROD ? 'combined' : 'dev'));
 
@@ -169,12 +173,13 @@ function botGuard(req, res, next) {
   if (NODE_ENV === 'test') return next();
 
   const ua = req.headers['user-agent'] || '';
-
+  
   // Block requests with no User-Agent (automated scripts)
   if (!ua || ua.length < 10) {
     secLogger.logBotBlocked(req);
     return res.status(403).json({ error: 'Forbidden' });
   }
+
 
   // Block known bot/scraper User-Agents
   for (const pattern of BLOCKED_USER_AGENTS) {
@@ -296,8 +301,31 @@ const uploadLimiter = rateLimit({
 
 
 
-// Serve uploaded files (profile pics, etc.)
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Serve ONLY validated raster avatar images (never expose the broader uploads root or HTML/SVG)
+const AVATAR_FILENAME_RE = /^\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|gif|webp)$/i;
+app.use(
+  '/uploads/avatars',
+  (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
+    if (!AVATAR_FILENAME_RE.test(req.path)) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+    return next();
+  },
+  express.static(path.join(__dirname, 'uploads', 'avatars'), {
+    dotfiles: 'deny',
+    index: false,
+    redirect: false,
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+    },
+  })
+);
 
 // Apply targeted limiters before route handlers
 app.use('/api/auth/forgot-password', passwordResetLimiter);

@@ -1,11 +1,21 @@
 const Feedback = require('../models/Feedback');
 const { Debate, User } = require('../models');
+const secLogger = require('../services/security-logger.service');
+const { getClientIP } = require('../utils/clientIp');
 
 /**
  * Strip HTML tags from a string.
  */
 function stripHtml(str) {
-  return str.replace(/<[^>]*>/g, '');
+  return String(str).replace(/<[^>]*>/g, '');
+}
+
+function sendServerError(res, err) {
+  console.error('[Feedback] Error:', err?.message || err);
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+  return res.status(500).json({ error: 'Server error', details: err?.message });
 }
 
 /**
@@ -65,7 +75,7 @@ exports.submitFeedback = async (req, res) => {
 
     return res.status(201).json({ message: 'Feedback submitted successfully', feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -85,7 +95,7 @@ exports.getMyFeedback = async (req, res) => {
       totalDebates: user?.totalDebates || debatesCount || 0,
     });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -131,7 +141,7 @@ exports.updateMyFeedback = async (req, res) => {
     await feedback.save();
     return res.status(200).json({ message: 'Feedback updated successfully', feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -146,7 +156,7 @@ exports.deleteMyFeedback = async (req, res) => {
     }
     return res.status(200).json({ message: 'Feedback deleted successfully' });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -170,7 +180,7 @@ exports.getPublicFeedback = async (req, res) => {
 
     return res.status(200).json({ feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -216,7 +226,7 @@ exports.getFeedbackStats = async (req, res) => {
       byCategory,
     });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -246,6 +256,18 @@ exports.adminGetAllFeedback = async (req, res) => {
       Feedback.countDocuments(filter),
     ]);
 
+    secLogger.log({
+      level: 'INFO',
+      category: 'ADMIN_ACTION',
+      message: 'Admin viewed feedback list',
+      ip: getClientIP(req),
+      actorId: req.user?.id,
+      actorUsername: req.user?.username,
+      page,
+      limit,
+      total,
+    });
+
     return res.status(200).json({
       items,
       pagination: {
@@ -256,7 +278,7 @@ exports.adminGetAllFeedback = async (req, res) => {
       },
     });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -275,16 +297,27 @@ exports.adminModerateFeedback = async (req, res) => {
     if (isApproved != null) feedback.isApproved = !!isApproved;
     if (isHidden != null) feedback.isHidden = !!isHidden;
     if (adminNote != null) {
-      if (adminNote.length > 500) {
+      const sanitizedNote = stripHtml(adminNote).trim();
+      if (sanitizedNote.length > 500) {
         return res.status(400).json({ error: 'Admin note must be 500 characters or fewer' });
       }
-      feedback.adminNote = adminNote;
+      feedback.adminNote = sanitizedNote;
     }
 
     await feedback.save();
+    secLogger.log({
+      level: 'INFO',
+      category: 'ADMIN_ACTION',
+      message: `Admin moderated feedback`,
+      ip: getClientIP(req),
+      actorId: req.user?.id,
+      actorUsername: req.user?.username,
+      feedbackId: req.params.id,
+      changes: { isApproved, isHidden, hasAdminNote: !!adminNote },
+    });
     return res.status(200).json({ message: 'Feedback moderated successfully', feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -295,10 +328,20 @@ exports.adminExportFeedback = async (req, res) => {
   try {
     const feedback = await Feedback.find({ isHidden: false }).lean();
 
+    secLogger.log({
+      level: 'INFO',
+      category: 'ADMIN_ACTION',
+      message: `Admin exported feedback data`,
+      ip: getClientIP(req),
+      actorId: req.user?.id,
+      actorUsername: req.user?.username,
+      exportCount: feedback.length,
+    });
+
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', 'attachment; filename="feedback-export.json"');
     return res.status(200).json(feedback);
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    return sendServerError(res, err);
   }
 };
