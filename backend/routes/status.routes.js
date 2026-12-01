@@ -50,11 +50,14 @@ router.get('/', async (_req, res) => {
 
   const allHealthy = mongoState === 1 && redisStatus.connected && aiStatus.availableProviders > 0;
 
-  const emailStatus = {
-    provider: process.env.RESEND_API_KEY ? 'resend' : 'smtp_fallback',
-    hasResendKey: Boolean(process.env.RESEND_API_KEY),
-    fromEmail: process.env.FROM_EMAIL || 'DebateForge <noreply@debateforge.tech>',
-  };
+  const isProd = process.env.NODE_ENV === 'production';
+  const emailStatus = isProd
+    ? { configured: Boolean(process.env.RESEND_API_KEY || process.env.SMTP_HOST) }
+    : {
+        provider: process.env.RESEND_API_KEY ? 'resend' : 'smtp_fallback',
+        hasResendKey: Boolean(process.env.RESEND_API_KEY),
+        fromEmail: process.env.FROM_EMAIL || 'DebateForge <noreply@debateforge.tech>',
+      };
 
   res.json({
     status: allHealthy ? 'healthy' : 'degraded',
@@ -67,8 +70,10 @@ router.get('/', async (_req, res) => {
       ml: mlStatus,
       email: emailStatus,
     },
-    environment: process.env.NODE_ENV || 'development',
-    version: require('../package.json').version,
+    ...(isProd ? {} : {
+      environment: process.env.NODE_ENV || 'development',
+      version: require('../package.json').version,
+    }),
   });
 });
 
@@ -107,7 +112,11 @@ router.get('/ml', async (_req, res) => {
     const mlRes = await axios.get(`${mlUrl}/health`, { timeout: 5000 });
     res.json({ status: 'healthy', ...mlRes.data });
   } catch (e) {
-    res.status(503).json({ status: 'unreachable', error: e.message });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(503).json({
+      status: 'unreachable',
+      error: isProd ? 'ML service unavailable' : e.message,
+    });
   }
 });
 

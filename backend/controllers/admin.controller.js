@@ -9,10 +9,26 @@ const secLogger = require('../services/security-logger.service');
 const timeSeries = require('../services/timeSeries.service');
 const { getAIStatus } = require('../services/aiOrchestrator.service');
 const redisClient = require('../config/redis');
+const { getClientIP } = require('../utils/clientIp');
 
 /* ─────────────────────────────────────────────────────────────
    HELPERS
 ───────────────────────────────────────────────────────────── */
+
+/** Audit-log every admin action with actor, endpoint, and optional details. */
+function logAdminAction(req, action, details = {}) {
+  secLogger.log({
+    level: 'INFO',
+    category: 'ADMIN_ACTION',
+    message: `Admin ${action}`,
+    ip: getClientIP(req),
+    actorId: req.user?.id,
+    actorUsername: req.user?.username,
+    method: req.method,
+    path: req.originalUrl,
+    ...details,
+  });
+}
 
 /** Fields to exclude from every user query to protect credentials. */
 const SENSITIVE_USER_FIELDS =
@@ -23,6 +39,13 @@ const SENSITIVE_USER_FIELDS =
 const TOPIC_CATEGORIES = ['technology', 'society', 'politics', 'education', 'environment', 'economy'];
 const TOPIC_DIFFICULTIES = ['easy', 'medium', 'hard'];
 const VALID_ROLES = ['admin', 'editor', 'viewer', 'user'];
+const ALLOWED_USER_SORTS = new Set(['createdAt', 'lastActive', 'username', 'email', 'eloRating', 'totalDebates', 'wins', 'role']);
+const ALLOWED_DEBATE_SORTS = new Set(['startedAt', 'endedAt', 'userFinalScore', 'totalRounds', 'format', 'difficulty', 'winner']);
+
+/** Escape special regex characters to prevent ReDoS on user search queries. */
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /** Returns a Date object `days` ago from now. */
 function daysAgo(days) {
@@ -90,6 +113,8 @@ async function getOverviewStats(req, res) {
     const avgRating = feedbackStats.length > 0 ? parseFloat(feedbackStats[0].avgRating.toFixed(2)) : null;
     const totalFeedback = feedbackStats.length > 0 ? feedbackStats[0].total : 0;
 
+    logAdminAction(req, 'viewed overview stats');
+
     return res.status(200).json({
       totalUsers,
       totalDebates,
@@ -103,6 +128,7 @@ async function getOverviewStats(req, res) {
       totalFeedback,
     });
   } catch (err) {
+    logAdminAction(req, 'getOverviewStats:error', { error: err.message });
     console.error('[admin] getOverviewStats error:', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
@@ -177,6 +203,8 @@ async function getOverviewCharts(req, res) {
       ]),
     ]);
 
+    logAdminAction(req, 'viewed overview charts', { range: days });
+
     return res.status(200).json({
       range: days,
       registrations,
@@ -185,6 +213,7 @@ async function getOverviewCharts(req, res) {
       formatDistribution,
     });
   } catch (err) {
+    logAdminAction(req, 'getOverviewCharts:error', { error: err.message });
     console.error('[admin] getOverviewCharts error:', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
@@ -209,8 +238,11 @@ async function getRecentActivity(req, res) {
         .populate('userId', 'username'),
     ]);
 
+    logAdminAction(req, 'viewed recent activity');
+
     return res.status(200).json({ recentUsers, recentDebates });
   } catch (err) {
+    logAdminAction(req, 'getRecentActivity:error', { error: err.message });
     console.error('[admin] getRecentActivity error:', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
@@ -232,17 +264,17 @@ async function getUsers(req, res) {
 
     const filter = {};
 
-    if (req.query.search) {
-      const regex = new RegExp(req.query.search, 'i');
+    if (req.query.search && typeof req.query.search === 'string') {
+      const regex = new RegExp(escapeRegExp(req.query.search.slice(0, 100)), 'i');
       filter.$or = [{ username: regex }, { email: regex }];
     }
-    if (req.query.role) filter.role = req.query.role;
-    if (req.query.plan) filter['subscription.plan'] = req.query.plan;
+    if (req.query.role && typeof req.query.role === 'string') filter.role = req.query.role;
+    if (req.query.plan && typeof req.query.plan === 'string') filter['subscription.plan'] = req.query.plan;
     if (req.query.verified !== undefined) {
       filter.emailVerified = req.query.verified === 'true';
     }
 
-    const sortField = req.query.sort || 'createdAt';
+    const sortField = ALLOWED_USER_SORTS.has(req.query.sort) ? req.query.sort : 'createdAt';
     const sortOrder = req.query.order === 'asc' ? 1 : -1;
     const sort = { [sortField]: sortOrder };
 
@@ -250,6 +282,8 @@ async function getUsers(req, res) {
       User.find(filter).sort(sort).skip(skip).limit(limit).select(SENSITIVE_USER_FIELDS),
       User.countDocuments(filter),
     ]);
+
+    logAdminAction(req, 'viewed user list', { page, limit, total, filters: { search: req.query.search, role: req.query.role, plan: req.query.plan } });
 
     return res.status(200).json({
       users,
@@ -283,6 +317,8 @@ async function getUserById(req, res) {
         .limit(5)
         .select('topicSnapshot format difficulty winner userFinalScore startedAt endedAt'),
     ]);
+
+    logAdminAction(req, 'viewed user profile', { targetId: req.params.id, targetUsername: user.username });
 
     const winRate = totalDebates > 0 ? parseFloat(((wins / totalDebates) * 100).toFixed(1)) : 0;
 
@@ -338,7 +374,7 @@ async function updateUserRole(req, res) {
       level: 'INFO',
       category: 'AUTH',
       message: `Admin role change: ${targetUser.username} ${prevRole} → ${role}`,
-      ip: req.ip,
+      ip: getClientIP(req),
       actorId: req.user.id,
       actorUsername: req.user.username,
       targetId: targetUser._id,
@@ -372,12 +408,14 @@ async function getDebates(req, res) {
     const skip = (page - 1) * limit;
 
     const filter = {};
-    if (req.query.search) filter.topicSnapshot = new RegExp(req.query.search, 'i');
-    if (req.query.format) filter.format = req.query.format;
-    if (req.query.difficulty) filter.difficulty = req.query.difficulty;
-    if (req.query.winner) filter.winner = req.query.winner;
+    if (req.query.search && typeof req.query.search === 'string') {
+      filter.topicSnapshot = new RegExp(escapeRegExp(req.query.search.slice(0, 100)), 'i');
+    }
+    if (req.query.format && typeof req.query.format === 'string') filter.format = req.query.format;
+    if (req.query.difficulty && typeof req.query.difficulty === 'string') filter.difficulty = req.query.difficulty;
+    if (req.query.winner && typeof req.query.winner === 'string') filter.winner = req.query.winner;
 
-    const sortField = req.query.sort || 'startedAt';
+    const sortField = ALLOWED_DEBATE_SORTS.has(req.query.sort) ? req.query.sort : 'startedAt';
     const sortOrder = req.query.order === 'asc' ? 1 : -1;
 
     const [debates, total] = await Promise.all([
@@ -388,6 +426,8 @@ async function getDebates(req, res) {
         .populate('userId', 'username email'),
       Debate.countDocuments(filter),
     ]);
+
+    logAdminAction(req, 'viewed debate list', { page, limit, total });
 
     return res.status(200).json({
       debates,
@@ -533,6 +573,8 @@ async function getDebateAnalytics(req, res) {
       if (_id in winDistribution) winDistribution[_id] = count;
     }
 
+    logAdminAction(req, 'viewed debate analytics', { range: rangeParam || '30' });
+
     return res.status(200).json({
       range: rangeParam || '30',
       totals,
@@ -557,6 +599,9 @@ async function getDebateById(req, res) {
   try {
     const debate = await Debate.findById(req.params.id).populate('userId', 'username email');
     if (!debate) return res.status(404).json({ error: 'Debate not found' });
+
+    logAdminAction(req, 'viewed debate details', { debateId: req.params.id });
+
     return res.status(200).json({ debate });
   } catch (err) {
     console.error('[admin] getDebateById error:', err);
@@ -582,6 +627,8 @@ async function getTopics(req, res) {
     const topics = await Topic.find(filter)
       .sort({ debateCount: -1 })
       .populate('createdBy', 'username');
+
+    logAdminAction(req, 'viewed topics', { count: topics.length });
 
     return res.status(200).json({ topics });
   } catch (err) {
@@ -609,6 +656,9 @@ async function createTopic(req, res) {
     }
 
     const topic = await Topic.create({ title, category, difficulty, createdBy: req.user.id });
+
+    logAdminAction(req, 'created topic', { topicId: topic._id, title, category, difficulty });
+
     return res.status(201).json({ topic });
   } catch (err) {
     console.error('[admin] createTopic error:', err);
@@ -644,6 +694,8 @@ async function updateTopic(req, res) {
     const topic = await Topic.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
     if (!topic) return res.status(404).json({ error: 'Topic not found' });
 
+    logAdminAction(req, 'updated topic', { topicId: req.params.id, updates });
+
     return res.status(200).json({ topic });
   } catch (err) {
     console.error('[admin] updateTopic error:', err);
@@ -662,6 +714,8 @@ async function toggleTopic(req, res) {
 
     topic.isActive = !topic.isActive;
     await topic.save();
+
+    logAdminAction(req, 'toggled topic active status', { topicId: req.params.id, isActive: topic.isActive });
 
     return res.status(200).json({ topic });
   } catch (err) {
@@ -734,6 +788,8 @@ async function getSecurityLogs(req, res) {
     const total = logs.length;
     const paginated = logs.slice((page - 1) * limit, page * limit);
 
+    logAdminAction(req, 'viewed security logs', { page, limit, total, filters: { level: req.query.level, category: req.query.category, search: req.query.search } });
+
     return res.status(200).json({
       logs: paginated,
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
@@ -756,7 +812,7 @@ async function getSecuritySummary(req, res) {
     const ms7d = 7 * 24 * 60 * 60 * 1000;
 
     const LEVELS = ['INFO', 'WARN', 'ALERT', 'CRITICAL'];
-    const CATEGORIES = ['AUTH', 'RATE_LIMIT', 'BOT_DEFENSE', 'API_ERROR', 'SUSPICIOUS', 'SYSTEM'];
+    const CATEGORIES = ['AUTH', 'ADMIN_ACTION', 'RATE_LIMIT', 'BOT_DEFENSE', 'API_ERROR', 'SUSPICIOUS', 'SYSTEM'];
 
     function summarise(entries) {
       const byLevel = Object.fromEntries(LEVELS.map(l => [l, 0]));
@@ -777,6 +833,8 @@ async function getSecuritySummary(req, res) {
       const ts = e.timestamp ? new Date(e.timestamp).getTime() : 0;
       return now - ts <= ms7d;
     });
+
+    logAdminAction(req, 'viewed security summary');
 
     return res.status(200).json({
       last24h: summarise(logs24h),
@@ -809,6 +867,8 @@ async function getSystemHealth(req, res) {
 
     const mongoStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
     const mongoReadyState = mongoose.connection.readyState;
+
+    logAdminAction(req, 'viewed system health');
 
     return res.status(200).json({
       mongodb: {
@@ -849,6 +909,8 @@ async function getAIMetrics(req, res) {
         try { return await getAIStatus(); } catch { return { error: 'unavailable' }; }
       })(),
     ]);
+
+    logAdminAction(req, 'viewed AI metrics');
 
     return res.status(200).json({
       metrics,
