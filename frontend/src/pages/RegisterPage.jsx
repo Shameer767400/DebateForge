@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import SEOHead from '../components/SEOHead';
 import { trackEvent } from '../utils/analytics';
+import { sanitizeRedirectPath } from '../utils/safeRedirect';
 import '../styles/auth.css';
 import AnimatedPasswordInput from '../components/AnimatedPasswordInput';
 import TurnstileWidget, { getTurnstileSiteKey } from '../components/TurnstileWidget';
@@ -89,13 +90,13 @@ export default function RegisterPage() {
       trackEvent('sign_up', { method: 'email' });
       const redirectParam = new URLSearchParams(window.location.search).get('redirect');
       const stateFrom = location.state?.from;
-      const stateRedirect =
-        typeof stateFrom === 'string' && stateFrom.startsWith('/')
+      const rawStateRedirect =
+        typeof stateFrom === 'string'
           ? stateFrom
           : stateFrom?.pathname
           ? `${stateFrom.pathname}${stateFrom.search || ''}${stateFrom.hash || ''}`
           : '';
-      const resolvedRedirect = (redirectParam && redirectParam.startsWith('/')) ? redirectParam : stateRedirect;
+      const resolvedRedirect = sanitizeRedirectPath(redirectParam) || sanitizeRedirectPath(rawStateRedirect);
       if (resolvedRedirect) {
         try { sessionStorage.setItem('df_post_login_redirect', resolvedRedirect); } catch { /* ignore */ }
       }
