@@ -267,13 +267,21 @@ function sanitizeJudgeResponse(judgeResponse, fallbackFeedback = '') {
 
 /* ── WebSocket rate limiter ── */
 const WS_RATE_LIMITS = {
-  join_debate:        { max: 20,  windowMs: 60000 },   // 20 joins per min
-  audio_chunk:        { max: 600, windowMs: 60000 },   // 600 chunks per min (10/sec)
-  audio_end:          { max: 60, windowMs: 60000 },    // 60 per min
-  transcript_direct:  { max: 60, windowMs: 60000 },    // 60 per min
-  set_language:       { max: 60, windowMs: 60000 },    // 60 per min
-  end_debate:         { max: 20, windowMs: 60000 },    // 20 per min
+  join_debate:           { max: 20,  windowMs: 60000 },   // 20 joins per min
+  audio_chunk:           { max: 600, windowMs: 60000 },   // 600 chunks per min (10/sec)
+  audio_end:             { max: 60,  windowMs: 60000 },   // 60 per min
+  transcript_direct:     { max: 60,  windowMs: 60000 },   // 60 per min
+  set_language:          { max: 60,  windowMs: 60000 },   // 60 per min
+  gd_starting_countdown: { max: 10,  windowMs: 60000 },   // 10 per min
+  end_debate:            { max: 20,  windowMs: 60000 },   // 20 per min
 };
+
+function publicWsErrorMessage(err) {
+  if (process.env.NODE_ENV === 'production') {
+    return 'Internal server error';
+  }
+  return err?.message || 'Internal server error';
+}
 
 function wsRateLimiter(socket, eventName) {
   if (!WS_RATE_LIMITS[eventName]) return true; // No limit defined = allow
@@ -560,7 +568,7 @@ function initWebSocket(server) {
         emitCompletedDebateToSocket(socket, debate);
       } catch (e) {
         secLogger.error(`[WS] ERROR in join_debate:`, e);
-        socket.emit('error', { message: e.message });
+        socket.emit('error', { message: publicWsErrorMessage(e) });
       }
     });
 
@@ -587,7 +595,7 @@ function initWebSocket(server) {
 
         await redisClient.setex(`session:${debateId}`, 3600, JSON.stringify(session));
       } catch (e) {
-        socket.emit('error', { message: e.message });
+        socket.emit('error', { message: publicWsErrorMessage(e) });
       }
     });
 
@@ -743,11 +751,23 @@ function initWebSocket(server) {
        gd_starting_countdown — broadcast 3s lobby countdown to all peers
     ─────────────────────────────────────── */
     socket.on('gd_starting_countdown', async ({ debateId, seconds = 3 } = {}) => {
-      if (!debateId) return;
-      io.to(debateId).emit('gd_starting_countdown', {
-        debateId,
-        seconds,
-      });
+      if (!wsRateLimiter(socket, 'gd_starting_countdown')) return;
+      if (!debateId || typeof debateId !== 'string') return;
+      try {
+        if (!socket.rooms?.has(debateId)) {
+          const debate = await Debate.findOne({ _id: debateId, userId: socket.user.id }).select('_id');
+          if (!debate) {
+            return socket.emit('error', { message: 'Unauthorized' });
+          }
+        }
+        const safeSeconds = Math.max(1, Math.min(10, Number(seconds) || 3));
+        io.to(debateId).emit('gd_starting_countdown', {
+          debateId,
+          seconds: safeSeconds,
+        });
+      } catch (e) {
+        socket.emit('error', { message: publicWsErrorMessage(e) });
+      }
     });
 
     /* ────────────────────────────────────────
@@ -845,7 +865,7 @@ function initWebSocket(server) {
         }
         await redisClient.del(`session:${debateId}`).catch(() => {});
       } catch (e) {
-        socket.emit('error', { message: e.message });
+        socket.emit('error', { message: publicWsErrorMessage(e) });
       } finally {
         endingDebates.delete(debateId);
       }
