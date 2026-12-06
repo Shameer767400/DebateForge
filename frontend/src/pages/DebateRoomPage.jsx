@@ -34,6 +34,15 @@ import '../styles/debate.css';
 import '../styles/lobby-format.css';
 import '../styles/judge-verdict.css';
 
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /* ═══════════════════════════════════════════════════════
    generateReportCardPDF — builds and downloads an HTML
    report card rendered as a printable document.
@@ -41,13 +50,14 @@ import '../styles/judge-verdict.css';
 function generateReportCardPDF(judgeVerdict, debateInfo, messages) {
   if (!judgeVerdict) return;
 
-  const date = new Date().toLocaleDateString('en-US', {
+  const date = escapeHtml(new Date().toLocaleDateString('en-US', {
     year: 'numeric', month: 'long', day: 'numeric',
-  });
-  const topic = debateInfo?.topicSnapshot || 'Custom Topic';
-  const format = (debateInfo?.format || 'freeform').replace(/_/g, ' ');
-  const side = debateInfo?.userSide || '—';
-  const difficulty = debateInfo?.difficulty || '—';
+  }));
+  const rawTopic = debateInfo?.topicSnapshot || 'Custom Topic';
+  const topic = escapeHtml(rawTopic);
+  const format = escapeHtml((debateInfo?.format || 'freeform').replace(/_/g, ' '));
+  const side = escapeHtml(debateInfo?.userSide || '—');
+  const difficulty = escapeHtml(debateInfo?.difficulty || '—');
 
   const winnerLabel =
     judgeVerdict.winner === 'user' ? '🏆 YOU WIN' :
@@ -62,25 +72,25 @@ function generateReportCardPDF(judgeVerdict, debateInfo, messages) {
     .map((m, i) => `
       <div class="arg-row">
         <div class="arg-label">Round ${i + 1} — You</div>
-        <div class="arg-content">${m.text || ''}</div>
-        ${m.scores ? `<div class="arg-scores">Logic: ${m.scores.logic ?? '—'} &nbsp;|&nbsp; Evidence: ${m.scores.evidence ?? '—'} &nbsp;|&nbsp; Clarity: ${m.scores.clarity ?? '—'}</div>` : ''}
+        <div class="arg-content">${escapeHtml(m.text || '')}</div>
+        ${m.scores ? `<div class="arg-scores">Logic: ${escapeHtml(m.scores.logic ?? '—')} &nbsp;|&nbsp; Evidence: ${escapeHtml(m.scores.evidence ?? '—')} &nbsp;|&nbsp; Clarity: ${escapeHtml(m.scores.clarity ?? '—')}</div>` : ''}
       </div>
     `).join('');
 
   // Build improve list
   const improveItems = (judgeVerdict.areasToImprove || [])
-    .map(a => `<li>${a}</li>`).join('');
+    .map(a => `<li>${escapeHtml(a)}</li>`).join('');
   const grammarItems = (judgeVerdict.grammarMistakes || [])
-    .map(g => `<li>${g}</li>`).join('');
+    .map(g => `<li>${escapeHtml(g)}</li>`).join('');
   const focusItems = (judgeVerdict.savedFocusAreas || [])
-    .slice(0, 6).map(f => `<li>${f}</li>`).join('');
+    .slice(0, 6).map(f => `<li>${escapeHtml(f)}</li>`).join('');
 
   const html = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>DebateForge Report Card — ${topic.slice(0, 40)}</title>
+<title>DebateForge Report Card — ${escapeHtml(rawTopic.slice(0, 40))}</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -140,30 +150,30 @@ function generateReportCardPDF(judgeVerdict, debateInfo, messages) {
   </div>
 </div>
 
-${judgeVerdict.reportCardHeadline ? `<div class="headline">${judgeVerdict.reportCardHeadline}</div>` : ''}
+${judgeVerdict.reportCardHeadline ? `<div class="headline">${escapeHtml(judgeVerdict.reportCardHeadline)}</div>` : ''}
 
 <div class="winner-box">
   <div class="winner-label">${winnerLabel}</div>
   <div class="scores-row">
-    <div class="score-box"><div class="score-num score-num--user">${judgeVerdict.userScore}</div><div class="score-lbl">You</div></div>
+    <div class="score-box"><div class="score-num score-num--user">${escapeHtml(judgeVerdict.userScore)}</div><div class="score-lbl">You</div></div>
     <div class="vs">VS</div>
-    <div class="score-box"><div class="score-num score-num--ai">${judgeVerdict.aiScore}</div><div class="score-lbl">AI</div></div>
+    <div class="score-box"><div class="score-num score-num--ai">${escapeHtml(judgeVerdict.aiScore)}</div><div class="score-lbl">AI</div></div>
   </div>
 </div>
 
-${judgeVerdict.feedback ? `<div class="section"><div class="section-title">Judge's Feedback</div><div class="text-block">${judgeVerdict.feedback}</div></div>` : ''}
+${judgeVerdict.feedback ? `<div class="section"><div class="section-title">Judge's Feedback</div><div class="text-block">${escapeHtml(judgeVerdict.feedback)}</div></div>` : ''}
 
-${judgeVerdict.userStrengths ? `<div class="section"><div class="section-title">✅ Your Strengths</div><div class="strengths">${judgeVerdict.userStrengths}</div></div>` : ''}
+${judgeVerdict.userStrengths ? `<div class="section"><div class="section-title">✅ Your Strengths</div><div class="strengths">${escapeHtml(judgeVerdict.userStrengths)}</div></div>` : ''}
 
-${judgeVerdict.userWeaknesses ? `<div class="section"><div class="section-title">⚠️ Main Weakness</div><div class="weaknesses">${judgeVerdict.userWeaknesses}</div></div>` : ''}
+${judgeVerdict.userWeaknesses ? `<div class="section"><div class="section-title">⚠️ Main Weakness</div><div class="weaknesses">${escapeHtml(judgeVerdict.userWeaknesses)}</div></div>` : ''}
 
 ${improveItems ? `<div class="section"><div class="section-title">📈 Areas To Improve</div><ul>${improveItems}</ul></div>` : ''}
 
-${judgeVerdict.improvementSummary ? `<div class="section"><div class="section-title">🎯 Next Debate Focus</div><div class="text-block">${judgeVerdict.improvementSummary}</div></div>` : ''}
+${judgeVerdict.improvementSummary ? `<div class="section"><div class="section-title">🎯 Next Debate Focus</div><div class="text-block">${escapeHtml(judgeVerdict.improvementSummary)}</div></div>` : ''}
 
 ${grammarItems ? `<div class="section"><div class="section-title">📝 Grammar & Vocabulary</div><ul>${grammarItems}</ul></div>` : ''}
 
-${judgeVerdict.fallacies && judgeVerdict.fallacies.length > 0 ? `<div class="section"><div class="section-title">🚨 Fallacies Made</div><ul>${judgeVerdict.fallacies.map(f => `<li>${f}</li>`).join('')}</ul></div>` : ''}
+${judgeVerdict.fallacies && judgeVerdict.fallacies.length > 0 ? `<div class="section"><div class="section-title">🚨 Fallacies Made</div><ul>${judgeVerdict.fallacies.map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul></div>` : ''}
 
 ${focusItems ? `<div class="section"><div class="section-title">📌 Recurring Weaknesses</div><ul>${focusItems}</ul></div>` : ''}
 
@@ -177,7 +187,7 @@ ${argRows ? `<div class="section"><div class="section-title">Your Arguments This
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `debateforge-report-${topic.slice(0, 30).replace(/\s+/g, '-').toLowerCase()}-${Date.now()}.html`;
+  a.download = `debateforge-report-${rawTopic.slice(0, 30).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${Date.now()}.html`;
   a.click();
   URL.revokeObjectURL(url);
 }

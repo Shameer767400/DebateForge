@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * Shared CORS origins configuration.
  * Used by both Express CORS middleware and WebSocket CORS.
@@ -18,36 +20,64 @@ const envOrigins = (process.env.FRONTEND_URL || '')
   .map((o) => o.trim())
   .filter(Boolean);
 
-const ALLOWED_ORIGINS = [
-  ...DEFAULT_PROD_ORIGINS,
-  ...envOrigins,
-  ...(IS_PROD
-    ? []
-    : [
-        'http://localhost:3000',
-        'http://localhost:3001',
-        'http://localhost:3002',
-        'http://localhost:5173',
-        'http://127.0.0.1:3000',
-        'http://127.0.0.1:3001',
-        'http://127.0.0.1:3002',
-        'http://127.0.0.1:5173',
-      ]),
-];
+const extraPreviewOrigins = (process.env.ALLOWED_PREVIEW_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const ALLOWED_ORIGINS = Array.from(
+  new Set([
+    ...DEFAULT_PROD_ORIGINS,
+    ...envOrigins,
+    ...extraPreviewOrigins,
+    ...(IS_PROD
+      ? []
+      : [
+          'http://localhost:3000',
+          'http://localhost:3001',
+          'http://localhost:3002',
+          'http://localhost:5173',
+          'http://127.0.0.1:3000',
+          'http://127.0.0.1:3001',
+          'http://127.0.0.1:3002',
+          'http://127.0.0.1:5173',
+        ]),
+  ])
+);
+
+// Optional scoped preview regex ONLY if explicitly configured for a specific Vercel project slug
+const VERCEL_PROJECT_SLUG = (process.env.VERCEL_PROJECT_SLUG || '').trim();
+const SCOPED_VERCEL_REGEX = VERCEL_PROJECT_SLUG
+  ? new RegExp(
+      `^https://${VERCEL_PROJECT_SLUG.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-[a-z0-9-]+)?\\.vercel\\.app$`,
+      'i'
+    )
+  : null;
 
 /**
- * Validates whether an incoming origin is allowed.
- * Supports exact matches and *.vercel.app preview deployments.
+ * Validates whether a specific non-empty origin string is trusted.
  */
-function isOriginAllowed(origin) {
-  if (!origin) return true; // server-to-server, curl, mobile apps
+function isOriginExplicitlyAllowed(origin) {
+  if (!origin || typeof origin !== 'string' || origin === 'null') return false;
   if (ALLOWED_ORIGINS.includes(origin)) return true;
-  // Allow all Vercel deployments (preview branches & production)
-  if (/^https:\/\/[a-z0-9-]+(\.vercel\.app)$/i.test(origin) || /^https:\/\/.*\.vercel\.app$/i.test(origin)) {
-    return true;
-  }
+  if (SCOPED_VERCEL_REGEX && SCOPED_VERCEL_REGEX.test(origin)) return true;
   return false;
 }
 
-module.exports = { ALLOWED_ORIGINS, isOriginAllowed, IS_PROD, NODE_ENV };
+/**
+ * Validates whether an incoming origin is allowed for CORS middleware.
+ * Requests without an Origin header (curl, server-to-server, native apps) are permitted at CORS layer
+ * and authenticated/authorized separately via JWT/HMAC/API keys.
+ */
+function isOriginAllowed(origin) {
+  if (origin === undefined || origin === null || origin === '') return true;
+  return isOriginExplicitlyAllowed(origin);
+}
 
+module.exports = {
+  ALLOWED_ORIGINS,
+  isOriginAllowed,
+  isOriginExplicitlyAllowed,
+  IS_PROD,
+  NODE_ENV,
+};

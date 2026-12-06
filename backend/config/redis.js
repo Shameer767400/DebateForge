@@ -266,7 +266,9 @@ try {
     noDelay:              true,
     retryStrategy: (times) => Math.min(times * 250, 5000),
     // TLS config for rediss:// URLs (Upstash, Redis Cloud, Render Key-Value)
-    tls: redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    tls: redisUrl.startsWith('rediss://')
+      ? { rejectUnauthorized: process.env.REDIS_TLS_REJECT_UNAUTHORIZED !== 'false' }
+      : undefined,
   });
 
   // Stay on MemoryStore until 'ready' (after TCP + TLS + AUTH succeed) so boot

@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 
 const {
   startDebate,
@@ -10,14 +11,31 @@ const {
 } = require('../controllers/debate.controller');
 const { protect } = require('../middleware/auth.middleware');
 const { checkDebateQuota } = require('../controllers/billing.controller');
+const { createRateLimitStore } = require('../utils/rateLimitStore');
+const { rateLimitKeyGenerator } = require('../utils/clientIp');
+const secLogger = require('../services/security-logger.service');
 
 const router = express.Router();
+
+const gdLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
+  store: createRateLimitStore('gd'),
+  skip: () => process.env.NODE_ENV === 'test',
+  handler: (req, res) => {
+    secLogger.logRateLimitHit(req, 'gd-room');
+    res.status(429).json({ error: 'Too many room join attempts. Please try again later.' });
+  },
+});
 
 // All debate routes require authentication
 router.use(protect);
 
-router.post('/join-gd', joinGDRoomByCode);
-router.post('/:id/start-gd', startGDFromLobby);
+router.post('/join-gd', gdLimiter, joinGDRoomByCode);
+router.post('/:id/start-gd', gdLimiter, startGDFromLobby);
 
 /**
  * @swagger

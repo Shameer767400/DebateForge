@@ -29,11 +29,14 @@ export function useApi() {
     const instance = axios.create({
       baseURL: process.env.REACT_APP_API_URL,
       withCredentials: true, // Automatically send HTTP-only cookies
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
     });
 
-    // Request interceptor: append JWT token if present in localStorage
+    // Request interceptor: append JWT token + CSRF header
     instance.interceptors.request.use(
       (config) => {
+        config.headers = config.headers || {};
+        config.headers['X-Requested-With'] = 'XMLHttpRequest';
         const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;

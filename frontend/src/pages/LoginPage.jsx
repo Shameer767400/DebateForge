@@ -7,6 +7,7 @@ import SEOHead from '../components/SEOHead';
 import '../styles/auth.css';
 import AnimatedPasswordInput from '../components/AnimatedPasswordInput';
 import TurnstileWidget, { getTurnstileSiteKey } from '../components/TurnstileWidget';
+import { sanitizeRedirectPath } from '../utils/url';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -57,7 +58,10 @@ export default function LoginPage() {
         if (savedRedirect) sessionStorage.removeItem('df_post_login_redirect');
       } catch { /* ignore */ }
 
-      const target = returnDestination || savedRedirect || (userRole === 'admin' ? '/admin' : '/lobby');
+      const fallbackDest = userRole === 'admin' ? '/admin' : '/lobby';
+      const safeReturn = sanitizeRedirectPath(returnDestination, '');
+      const safeSaved = sanitizeRedirectPath(savedRedirect, '');
+      const target = safeReturn || safeSaved || fallbackDest;
       navigate(target, { replace: true });
     } catch (err) {
       const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'Login failed. Please try again.';

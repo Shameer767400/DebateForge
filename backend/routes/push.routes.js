@@ -14,6 +14,7 @@ const router  = express.Router();
 const { User } = require('../models');
 const { VAPID_PUBLIC_KEY } = require('../services/push.service');
 const { protect } = require('../middleware/auth.middleware');
+const { isSafeHttpsEndpoint } = require('../utils/sanitize');
 
 /**
  * @swagger
@@ -57,12 +58,29 @@ router.get('/vapid-key', (req, res) => {
 router.post('/subscribe', protect, async (req, res) => {
   try {
     const { subscription } = req.body;
-    if (!subscription || !subscription.endpoint) {
+    if (!subscription || typeof subscription !== 'object' || Array.isArray(subscription)) {
       return res.status(400).json({ error: 'Invalid subscription object' });
     }
+    if (!isSafeHttpsEndpoint(subscription.endpoint)) {
+      return res.status(400).json({ error: 'Invalid push endpoint URL' });
+    }
+    const p256dh = subscription.keys?.p256dh;
+    const auth = subscription.keys?.auth;
+    if (
+      typeof p256dh !== 'string' || p256dh.length < 16 || p256dh.length > 512 ||
+      typeof auth !== 'string' || auth.length < 8 || auth.length > 512
+    ) {
+      return res.status(400).json({ error: 'Invalid push subscription keys' });
+    }
+
+    const safeSubscription = {
+      endpoint: subscription.endpoint,
+      expirationTime: typeof subscription.expirationTime === 'number' ? subscription.expirationTime : null,
+      keys: { p256dh, auth },
+    };
 
     await User.findByIdAndUpdate(req.user.id, {
-      pushSubscription: subscription,
+      pushSubscription: safeSubscription,
     });
 
     res.json({ success: true });

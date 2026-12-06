@@ -1,7 +1,15 @@
+const mongoose = require('mongoose');
+const crypto = require('crypto');
 const { User, Topic, Debate } = require('../models');
 const { updateStreak } = require('../services/streak.service');
 const debateEngine = require('../services/debateEngine.service');
 const redisClient = require('../config/redis');
+const { stripHtml } = require('../utils/sanitize');
+
+const VALID_SIDES = new Set(['for', 'against']);
+const VALID_DIFFICULTIES = new Set(['beginner', 'intermediate', 'expert', 'devils_advocate']);
+const VALID_PERSONAS = new Set(['balanced', 'socratic', 'aggressive', 'academic', 'casual']);
+const VALID_FORMATS = new Set(['freeform', 'oxford', 'lincoln_douglas', 'parliamentary', 'group_discussion']);
 
 const AI_GD_PERSONAS = [
   { name: 'Aarav', roleTitle: 'Assertive Challenger' },
@@ -40,16 +48,51 @@ async function startDebate(req, res) {
 
     // Frontend sends "side", model expects "userSide"
     const resolvedSide = userSide || side;
+    if (typeof resolvedSide !== 'string' || !VALID_SIDES.has(resolvedSide)) {
+      return res.status(400).json({ error: 'Invalid debate side' });
+    }
+
     // Frontend sends "devil", model expects "devils_advocate"
     const resolvedDifficulty = difficulty === 'devil' ? 'devils_advocate' : difficulty;
+    if (typeof resolvedDifficulty !== 'string' || !VALID_DIFFICULTIES.has(resolvedDifficulty)) {
+      return res.status(400).json({ error: 'Invalid debate difficulty' });
+    }
+
+    const resolvedPersona = persona || 'balanced';
+    if (typeof resolvedPersona !== 'string' || !VALID_PERSONAS.has(resolvedPersona)) {
+      return res.status(400).json({ error: 'Invalid AI persona' });
+    }
+
+    const resolvedFormat = format || 'freeform';
+    if (typeof resolvedFormat !== 'string' || !VALID_FORMATS.has(resolvedFormat)) {
+      return res.status(400).json({ error: 'Invalid debate format' });
+    }
+
+    let resolvedLanguage = 'en';
+    if (language !== undefined && language !== null && language !== '') {
+      if (typeof language !== 'string' || !/^[a-z]{2}(?:-[a-z0-9]{2,4})?$/i.test(language.trim())) {
+        return res.status(400).json({ error: 'Invalid language code' });
+      }
+      resolvedLanguage = language.trim();
+    }
 
     let topicSnapshot;
-    let resolvedTopicId = topicId || null;
+    let resolvedTopicId = null;
 
-    if (customTopic && customTopic.trim()) {
-      // Custom topic path — no DB lookup needed
-      topicSnapshot = customTopic.trim();
+    if (customTopic !== undefined && customTopic !== null && String(customTopic).trim() !== '') {
+      if (typeof customTopic !== 'string') {
+        return res.status(400).json({ error: 'Custom topic must be a string' });
+      }
+      const cleanCustomTopic = stripHtml(customTopic).trim();
+      if (cleanCustomTopic.length < 3 || cleanCustomTopic.length > 300) {
+        return res.status(400).json({ error: 'Custom topic must be between 3 and 300 characters' });
+      }
+      topicSnapshot = cleanCustomTopic;
     } else {
+      if (typeof topicId !== 'string' || !mongoose.Types.ObjectId.isValid(topicId)) {
+        return res.status(400).json({ error: 'Valid topicId or customTopic is required' });
+      }
+      resolvedTopicId = topicId;
       // Preset topic path — look up from DB
       const topic = await Topic.findById(topicId);
       if (!topic) {
@@ -60,11 +103,10 @@ async function startDebate(req, res) {
       await Topic.findByIdAndUpdate(topicId, { $inc: { debateCount: 1 } });
     }
 
-    const crypto = require('crypto');
     let roomCode = null;
     const participants = [];
-    if (format === 'group_discussion') {
-      roomCode = 'GD' + crypto.randomBytes(2).toString('hex').toUpperCase();
+    if (resolvedFormat === 'group_discussion') {
+      roomCode = 'GD' + crypto.randomBytes(3).toString('hex').toUpperCase();
       const hostUser = await User.findById(req.user.id).select('username profilePicUrl');
       participants.push({
         userId: req.user.id,
@@ -76,17 +118,17 @@ async function startDebate(req, res) {
       });
     }
 
-    const isGD = format === 'group_discussion';
+    const isGD = resolvedFormat === 'group_discussion';
     const debate = new Debate({
       userId: req.user.id,
       topicId: resolvedTopicId,
       topicSnapshot,
       userSide: resolvedSide,
       difficulty: resolvedDifficulty,
-      persona: persona || 'balanced',
-      format: format || 'freeform',
+      persona: resolvedPersona,
+      format: resolvedFormat,
       status: isGD ? 'waiting' : 'active',
-      language: language || 'en',
+      language: resolvedLanguage,
       roomCode,
       capacity: 4,
       participants,
@@ -116,8 +158,8 @@ async function startDebate(req, res) {
 
 async function getDebateHistory(req, res) {
   try {
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 10;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const skip = (page - 1) * limit;
 
     const [debates, total] = await Promise.all([
@@ -146,6 +188,9 @@ async function getDebateHistory(req, res) {
 
 async function getDebateById(req, res) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid debate ID' });
+    }
     const debate = await Debate.findOne({
       _id: req.params.id,
       $or: [
@@ -169,10 +214,13 @@ async function getDebateById(req, res) {
 async function joinGDRoomByCode(req, res) {
   try {
     const { roomCode } = req.body;
-    if (!roomCode || !roomCode.trim()) {
+    if (typeof roomCode !== 'string' || !roomCode.trim()) {
       return res.status(400).json({ error: 'Room code is required' });
     }
     const cleanCode = roomCode.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(cleanCode)) {
+      return res.status(400).json({ error: 'Invalid room code format' });
+    }
     const debate = await Debate.findOne({ roomCode: cleanCode, format: 'group_discussion' });
     if (!debate) {
       return res.status(404).json({ error: 'Campus GD room not found. Check the room code and try again.' });
@@ -241,6 +289,9 @@ async function joinGDRoomByCode(req, res) {
 
 async function startGDFromLobby(req, res) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid debate ID' });
+    }
     const debate = await Debate.findOne({ _id: req.params.id, userId: req.user.id });
     if (!debate) {
       return res.status(404).json({ error: 'GD room not found or only the host can start the discussion.' });
@@ -318,9 +369,17 @@ async function startGDFromLobby(req, res) {
 
 async function endDebate(req, res) {
   try {
-    const { durationSecs, tzOffsetMinutes } = req.body;
     const debateId = req.params.id;
-    const tzOffset = typeof tzOffsetMinutes === 'number' ? tzOffsetMinutes : 0;
+    if (!mongoose.Types.ObjectId.isValid(debateId)) {
+      return res.status(400).json({ error: 'Invalid debate ID' });
+    }
+    const { durationSecs, tzOffsetMinutes } = req.body;
+    const safeDurationSecs = typeof durationSecs === 'number' && Number.isFinite(durationSecs)
+      ? Math.min(86400, Math.max(0, Math.round(durationSecs)))
+      : 0;
+    const tzOffset = typeof tzOffsetMinutes === 'number' && Number.isFinite(tzOffsetMinutes)
+      ? Math.min(840, Math.max(-840, Math.round(tzOffsetMinutes)))
+      : 0;
 
     const debate = await Debate.findOne({ _id: debateId, userId: req.user.id });
     if (!debate) {
@@ -339,7 +398,7 @@ async function endDebate(req, res) {
       resolvedWinner = debate.judgeScore.winner;
     }
 
-    const result = await debateEngine.finalizeDebate(req.user.id, debateId, resolvedWinner, durationSecs, tzOffset);
+    const result = await debateEngine.finalizeDebate(req.user.id, debateId, resolvedWinner, safeDurationSecs, tzOffset);
 
     const io = req.app.get('io');
     if (io) {

@@ -1,10 +1,15 @@
-"""ML service test suite — fallacy detection, scoring, and pipelines."""
+"""ML service test suite — fallacy detection, scoring, and security hardening."""
 
+import os
 import pytest
 from fastapi.testclient import TestClient
+
+os.environ.setdefault("ML_API_KEY", "test-ml-api-key-123456")
 from main import app
 
-client = TestClient(app)
+AUTH_HEADERS = {"X-ML-API-Key": os.environ["ML_API_KEY"]}
+client = TestClient(app, headers=AUTH_HEADERS)
+unauth_client = TestClient(app)
 
 
 class TestHealth:
@@ -119,3 +124,45 @@ class TestPipelines:
 
         c = np.array([0, 1, 0])
         assert cosine_similarity(a, c) == pytest.approx(0.0)
+
+
+class TestSecurityHardening:
+    def test_requires_valid_ml_api_key(self):
+        res_missing = unauth_client.post("/fallacy/detect", json={"argument": "Test argument."})
+        assert res_missing.status_code == 401
+
+        res_wrong = unauth_client.post(
+            "/fallacy/detect",
+            json={"argument": "Test argument."},
+            headers={"X-ML-API-Key": "wrong-key"},
+        )
+        assert res_wrong.status_code == 401
+
+    def test_rejects_memory_path_traversal(self):
+        res = client.get("/memory/weaknesses/..%2F..%2Fetc%2Fpasswd")
+        assert res.status_code in (400, 404, 422)
+
+        res_store = client.post("/memory/store", json={
+            "user_id": "../evil",
+            "argument_text": "Test",
+            "scores": {"logic": 50},
+            "topic": "test",
+            "debate_id": "d1",
+        })
+        assert res_store.status_code == 422
+
+    def test_rejects_invalid_or_oversized_audio_uploads(self):
+        # Spoofed HTML pretending to be audio/webm
+        fake_audio = b"<script>alert(1)</script>" * 40
+        res_fake = client.post(
+            "/transcription/transcribe",
+            files={"file": ("evil.webm", fake_audio, "audio/webm")},
+        )
+        assert res_fake.status_code == 400
+
+        # Invalid MIME type
+        res_mime = client.post(
+            "/transcription/transcribe",
+            files={"file": ("evil.html", b"OggS" + b"\x00" * 600, "text/html")},
+        )
+        assert res_mime.status_code == 400

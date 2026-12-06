@@ -21,6 +21,7 @@ Architecture:
   - Production-tested under Render free tier 512MB RAM constraint
 """
 
+import hmac
 import os
 from dotenv import load_dotenv
 load_dotenv()
@@ -37,9 +38,15 @@ from routers.scorer import router as scorer_router
 from routers.memory import router as memory_router
 from routers.transcription import router as transcription_router
 
+IS_PROD = os.getenv("ENV", os.getenv("NODE_ENV", "development")).lower() == "production"
+ENABLE_ML_DOCS = (not IS_PROD) or os.getenv("ENABLE_ML_DOCS", "false").lower() == "true"
+
 app = FastAPI(
     title="DebateForge ML Service",
     version="1.0.0",
+    docs_url="/docs" if ENABLE_ML_DOCS else None,
+    redoc_url="/redoc" if ENABLE_ML_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_ML_DOCS else None,
     description=(
         "AI-powered debate analysis microservice providing fallacy detection, "
         "argument scoring, vector memory for weakness tracking, and speech transcription. "
@@ -47,12 +54,18 @@ app = FastAPI(
     ),
 )
 
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("FRONTEND_URL", "http://localhost:3000").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("FRONTEND_URL", "http://localhost:3000").split(","),
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-ML-API-Key"],
 )
 
 def verify_ml_api_key(x_ml_api_key: Optional[str] = Header(None)):
@@ -62,7 +75,7 @@ def verify_ml_api_key(x_ml_api_key: Optional[str] = Header(None)):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="ML_API_KEY environment variable is not configured."
         )
-    if x_ml_api_key != expected_key:
+    if not x_ml_api_key or not hmac.compare_digest(x_ml_api_key, expected_key):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing X-ML-API-Key header."
@@ -125,6 +138,8 @@ async def health():
 
 @app.get("/")
 async def root():
+    if IS_PROD:
+        return {"service": "DebateForge ML", "status": "ok"}
     return {
         "service": "DebateForge ML",
         "version": "1.0.0",

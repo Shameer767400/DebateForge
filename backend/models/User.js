@@ -30,6 +30,10 @@ const userSchema = new Schema(
       enum: ['admin', 'editor', 'viewer', 'user'],
       default: 'user',
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
     /* ── Email verification with OTP ── */
     emailVerified: {
       type: Boolean,
@@ -237,7 +241,7 @@ userSchema.methods.createPasswordResetToken = function createPasswordResetToken(
 /* ── Generate 6-digit OTP for email verification ── */
 /* Security: raw OTP returned for email; only SHA-256 hash stored in DB ── */
 userSchema.methods.createEmailVerificationOTP = function createEmailVerificationOTP() {
-  const otp = Math.floor(100000 + Math.random() * 900000).toString(); // 6-digit OTP
+  const otp = crypto.randomInt(100000, 1000000).toString(); // CSPRNG 6-digit OTP
   this.emailVerificationOTP = crypto.createHash('sha256').update(otp).digest('hex'); // store hash only
   this.emailVerificationOTPExpires = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
   return otp; // raw OTP returned to be emailed — never stored in DB
@@ -257,6 +261,7 @@ userSchema.methods.toSafeObject = function toSafeObject() {
   delete obj.emailVerificationOTPExpires;
   delete obj.loginAttempts;
   delete obj.lockUntil;
+  delete obj.tokenVersion;
   return obj;
 };
 

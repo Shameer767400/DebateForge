@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const { escapeHtml } = require('../utils/sanitize');
 
 /* ─────────────────────────────────────────────────────────────
    Email Service — Dual-mode:
@@ -6,7 +7,6 @@ const nodemailer = require('nodemailer');
      2. Nodemailer SMTP (local dev fallback)
 ───────────────────────────────────────────────────────────── */
 
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const FRONTEND_URL = (process.env.FRONTEND_URL || 'http://localhost:3000').split(',')[0].trim();
 
 /* ── Resend (HTTP API — works on all cloud hosts) ── */
@@ -32,7 +32,7 @@ async function sendViaResend({ to, subject, html }) {
 
   if (error) throw new Error(error.message || JSON.stringify(error));
   // eslint-disable-next-line no-console
-  console.log('📧 [RESEND] Email sent successfully:', data?.id, '→', to);
+  console.log('📧 [RESEND] Email sent successfully:', data?.id);
   return { accepted: [to], provider: 'resend', id: data?.id };
 }
 
@@ -68,7 +68,7 @@ async function sendViaSmtp({ to, subject, html }) {
   return info;
 }
 
-/* ── Main sendMail: Resend → SMTP → console fallback ── */
+/* ── Main sendMail: Resend → SMTP → non-secret fallback log ── */
 async function sendMail({ to, subject, html }) {
   // 1. Try Resend (HTTP — works on Render free tier)
   if (process.env.RESEND_API_KEY) {
@@ -86,30 +86,21 @@ async function sendMail({ to, subject, html }) {
       return await sendViaSmtp({ to, subject, html });
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.error('❌ [SMTP] Failed:', err.message, '— falling back to console log');
+      console.error('❌ [SMTP] Failed:', err.message, '— email not delivered');
     }
   }
 
-  // 3. Console fallback (so registration doesn't break even without email config)
-  // eslint-disable-next-line no-console
-  console.log('\n📧 ══════════════════════════════════════');
-  // eslint-disable-next-line no-console
-  console.log(`   ⚠️  No email provider configured — logging to console`);
-  // eslint-disable-next-line no-console
-  console.log(`   To: ${to}`);
-  // eslint-disable-next-line no-console
-  console.log(`   Subject: ${subject}`);
-  // eslint-disable-next-line no-console
-  console.log(`   Body: ${html.replace(/<[^>]*>/g, '')}`);
-  // eslint-disable-next-line no-console
-  console.log('══════════════════════════════════════\n');
+  // 3. Never log OTPs, tokens, or email bodies to stdout/logs in any environment
+  if (process.env.NODE_ENV !== 'test') {
+    // eslint-disable-next-line no-console
+    console.warn(`[EMAIL] Delivery skipped (no working provider configured) for subject="${subject}"`);
+  }
   return { accepted: [to], fallback: true };
 }
 
 /* ── OTP Verification Email ── */
 async function sendVerificationEmail(email, otp) {
-  // eslint-disable-next-line no-console
-  console.log(`\n📧 Sending OTP email to: ${email} | OTP: ${otp}`);
+  const safeOtp = escapeHtml(otp);
   return sendMail({
     to: email,
     subject: 'DebateForge — Email Verification Code',
@@ -118,7 +109,7 @@ async function sendVerificationEmail(email, otp) {
         <h2 style="color: #7c5cfc;">⚔ DebateForge</h2>
         <p>Welcome to DebateForge! Please use the verification code below to activate your account.</p>
         <div style="background: #f8f9fa; border: 2px dashed #7c5cfc; border-radius: 8px; padding: 20px; text-align: center; margin: 24px 0;">
-          <span style="font-size: 32px; font-weight: bold; color: #7c5cfc; letter-spacing: 4px;">${otp}</span>
+          <span style="font-size: 32px; font-weight: bold; color: #7c5cfc; letter-spacing: 4px;">${safeOtp}</span>
         </div>
         <p style="color: #888; font-size: 13px;">Enter this 6-digit code in the verification page to complete your registration.</p>
         <p style="color: #e74c3c; font-size: 13px; font-weight: 600;">⏰ This code expires in 10 minutes.</p>
@@ -130,7 +121,8 @@ async function sendVerificationEmail(email, otp) {
 
 /* ── Password Reset Email ── */
 async function sendPasswordResetEmail(email, token) {
-  const resetUrl = `${FRONTEND_URL}/reset-password/${token}`;
+  const safeToken = encodeURIComponent(String(token || ''));
+  const resetUrl = escapeHtml(`${FRONTEND_URL}/reset-password/${safeToken}`);
   return sendMail({
     to: email,
     subject: 'DebateForge — Reset your password',

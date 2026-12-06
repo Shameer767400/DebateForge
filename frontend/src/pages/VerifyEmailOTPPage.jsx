@@ -3,10 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useToast } from '../context/ToastContext';
 import SEOHead from '../components/SEOHead';
+import { sanitizeRedirectPath } from '../utils/url';
 import '../styles/auth.css';
 
 export default function VerifyEmailOTPPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -64,13 +65,7 @@ export default function VerifyEmailOTPPage() {
           withCredentials: true,
         }
       );
-      toast.success(res.data.message || 'New OTP generated successfully!');
-      if (res.data.demoOTP) {
-        setSearchParams(prev => {
-          prev.set('demo_otp', res.data.demoOTP);
-          return prev;
-        });
-      }
+      toast.success(res.data.message || 'New verification code sent to your email.');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to resend OTP');
     } finally {
@@ -86,7 +81,7 @@ export default function VerifyEmailOTPPage() {
   if (status === 'success') {
     let pendingRedirect = '';
     try {
-      pendingRedirect = sessionStorage.getItem('df_post_login_redirect') || '';
+      pendingRedirect = sanitizeRedirectPath(sessionStorage.getItem('df_post_login_redirect'), '');
     } catch { /* ignore */ }
     const ctaLabel = pendingRedirect.startsWith('/pricing')
       ? 'Continue to Pricing'
@@ -108,7 +103,7 @@ export default function VerifyEmailOTPPage() {
             onClick={() => {
               let savedRedirect = '';
               try {
-                savedRedirect = sessionStorage.getItem('df_post_login_redirect') || '';
+                savedRedirect = sanitizeRedirectPath(sessionStorage.getItem('df_post_login_redirect'), '');
                 if (savedRedirect) sessionStorage.removeItem('df_post_login_redirect');
               } catch { /* ignore */ }
               navigate(savedRedirect || '/lobby');
@@ -130,50 +125,6 @@ export default function VerifyEmailOTPPage() {
           <h1 className="auth-title">Verify Email</h1>
           <p className="auth-subtitle">Enter the 6-digit code sent to your email</p>
         </div>
-
-        {searchParams.get('demo_otp') && (
-          <div className="demo-otp-banner" style={{
-            background: 'rgba(124, 92, 252, 0.1)',
-            border: '1px solid rgba(124, 92, 252, 0.25)',
-            borderRadius: '8px',
-            padding: '12px 14px',
-            marginBottom: '20px',
-            textAlign: 'center',
-            fontSize: '0.84rem',
-            color: 'var(--text-color)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            alignItems: 'center'
-          }}>
-            <div>
-              🤖 <span style={{ fontWeight: 600, color: 'var(--accent-color)' }}>Demo Sandbox Mode:</span> Since email providers require a custom domain in production, we've bypassed delivery.
-            </div>
-            <div>
-              Your OTP is: <strong style={{ fontSize: '1.2rem', color: 'var(--accent-color)', letterSpacing: '2px', marginLeft: '6px' }}>{searchParams.get('demo_otp')}</strong>
-            </div>
-            <button
-              type="button"
-              onClick={() => setOtp(searchParams.get('demo_otp'))}
-              style={{
-                background: 'var(--accent-color)',
-                color: '#fff',
-                border: 'none',
-                padding: '4px 12px',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                marginTop: '4px',
-                transition: 'opacity 0.2s'
-              }}
-              onMouseOver={(e) => e.target.style.opacity = '0.9'}
-              onMouseOut={(e) => e.target.style.opacity = '1'}
-            >
-              Auto-Fill OTP
-            </button>
-          </div>
-        )}
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <div className="auth-field">

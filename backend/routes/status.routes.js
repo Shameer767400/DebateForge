@@ -16,8 +16,13 @@ const express = require('express');
 const mongoose = require('mongoose');
 const redis = require('../config/redis');
 const { getAIStatus } = require('../services/aiOrchestrator.service');
+const { protect } = require('../middleware/auth.middleware');
+const { requireRole } = require('../middleware/rbac.middleware');
 
 const router = express.Router();
+
+// Restrict operational status & provider diagnostics to authenticated admins
+router.use(protect, requireRole(['admin']));
 
 /**
  * @swagger
@@ -52,8 +57,7 @@ router.get('/', async (_req, res) => {
 
   const emailStatus = {
     provider: process.env.RESEND_API_KEY ? 'resend' : 'smtp_fallback',
-    hasResendKey: Boolean(process.env.RESEND_API_KEY),
-    fromEmail: process.env.FROM_EMAIL || 'DebateForge <noreply@debateforge.tech>',
+    configured: Boolean(process.env.RESEND_API_KEY || (process.env.SMTP_USER && process.env.SMTP_PASS)),
   };
 
   res.json({
@@ -68,7 +72,6 @@ router.get('/', async (_req, res) => {
       email: emailStatus,
     },
     environment: process.env.NODE_ENV || 'development',
-    version: require('../package.json').version,
   });
 });
 
@@ -106,8 +109,8 @@ router.get('/ml', async (_req, res) => {
     const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8000';
     const mlRes = await axios.get(`${mlUrl}/health`, { timeout: 5000 });
     res.json({ status: 'healthy', ...mlRes.data });
-  } catch (e) {
-    res.status(503).json({ status: 'unreachable', error: e.message });
+  } catch {
+    res.status(503).json({ status: 'unreachable' });
   }
 });
 

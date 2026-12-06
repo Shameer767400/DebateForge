@@ -8,6 +8,7 @@ import { trackEvent } from '../utils/analytics';
 import '../styles/auth.css';
 import AnimatedPasswordInput from '../components/AnimatedPasswordInput';
 import TurnstileWidget, { getTurnstileSiteKey } from '../components/TurnstileWidget';
+import { sanitizeRedirectPath } from '../utils/url';
 
 export default function RegisterPage() {
   const [username, setUsername] = useState('');
@@ -95,13 +96,12 @@ export default function RegisterPage() {
           : stateFrom?.pathname
           ? `${stateFrom.pathname}${stateFrom.search || ''}${stateFrom.hash || ''}`
           : '';
-      const resolvedRedirect = (redirectParam && redirectParam.startsWith('/')) ? redirectParam : stateRedirect;
+      const resolvedRedirect = sanitizeRedirectPath(redirectParam, '') || sanitizeRedirectPath(stateRedirect, '');
       if (resolvedRedirect) {
         try { sessionStorage.setItem('df_post_login_redirect', resolvedRedirect); } catch { /* ignore */ }
       }
       toast.success('Account created! Please check your email for a verification code.');
-      const otpParam = res.data.verificationOTP ? `&demo_otp=${res.data.verificationOTP}` : '';
-      navigate(`/verify-email-otp?email=${encodeURIComponent(email)}${otpParam}`);
+      navigate(`/verify-email-otp?email=${encodeURIComponent(email)}`);
     } catch (err) {
       const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'Registration failed. Please try again.';
       setError(msg);

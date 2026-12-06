@@ -14,11 +14,14 @@ const API_BASE = process.env.REACT_APP_API_URL || '';
 const authApi = axios.create({
   baseURL: API_BASE,
   withCredentials: true,
+  headers: { 'X-Requested-With': 'XMLHttpRequest' },
 });
 
-// Configure global Axios request interceptor to append JWT token if present in localStorage
+// Configure global Axios request interceptor to append JWT token + CSRF header
 axios.interceptors.request.use(
   (config) => {
+    config.headers = config.headers || {};
+    config.headers['X-Requested-With'] = 'XMLHttpRequest';
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -31,6 +34,8 @@ axios.interceptors.request.use(
 // Configure authApi request interceptor
 authApi.interceptors.request.use(
   (config) => {
+    config.headers = config.headers || {};
+    config.headers['X-Requested-With'] = 'XMLHttpRequest';
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;

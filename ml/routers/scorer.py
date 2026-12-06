@@ -26,7 +26,7 @@ import re
 from typing import List, Dict
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 try:
     from textstat import textstat  # type: ignore
@@ -76,10 +76,10 @@ router = APIRouter(tags=["scorer"])
 
 
 class ScorerRequest(BaseModel):
-    argument: str
-    topic: str
-    context: List[str] = []
-    turn_number: int = 1
+    argument: str = Field(..., max_length=10000)
+    topic: str = Field(..., max_length=300)
+    context: List[str] = Field(default_factory=list, max_length=20)
+    turn_number: int = Field(default=1, ge=1, le=200)
 
 
 class ScorerResponse(BaseModel):

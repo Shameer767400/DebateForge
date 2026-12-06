@@ -27,8 +27,11 @@ function isValidEmail(email) {
  * Password must be >= 8 chars with at least 1 uppercase, 1 digit, 1 special character.
  * This mirrors the frontend validation to prevent bypassing via direct API calls.
  */
+const MAX_PASSWORD_LENGTH = 128;
+const MAX_OTP_ATTEMPTS = parseInt(process.env.OTP_MAX_ATTEMPTS, 10) || 5;
+
 function isStrongPassword(password) {
-  if (!password || password.length < 8) return false;
+  if (typeof password !== 'string' || password.length < 8 || password.length > MAX_PASSWORD_LENGTH) return false;
   if (!/[A-Z]/.test(password)) return false;
   if (!/\d/.test(password)) return false;
   if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) return false;
@@ -41,7 +44,13 @@ function isStrongPassword(password) {
 function mintToken(user) {
   const role = user.role ? String(user.role).replace(/["'\\]/g, '').trim().toLowerCase() : 'user';
   return jwt.sign(
-    { id: user._id, username: user.username, email: user.email, role },
+    {
+      id: user._id,
+      username: user.username,
+      email: user.email,
+      role,
+      tokenVersion: user.tokenVersion || 0,
+    },
     process.env.JWT_SECRET,
     { expiresIn: JWT_EXPIRY }
   );
@@ -104,6 +113,34 @@ async function clearLoginAttempts(email) {
   }
 }
 
+async function getOtpAttempts(email) {
+  try {
+    const val = await redisClient.get(`otpAttempts:${email}`);
+    return parseInt(val, 10) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function incrementOtpAttempts(email) {
+  try {
+    const key = `otpAttempts:${email}`;
+    const attempts = (await getOtpAttempts(email)) + 1;
+    await redisClient.setex(key, LOCKOUT_MINUTES * 60, String(attempts));
+    return attempts;
+  } catch {
+    return 0;
+  }
+}
+
+async function clearOtpAttempts(email) {
+  try {
+    await redisClient.del(`otpAttempts:${email}`);
+  } catch {
+    /* noop */
+  }
+}
+
 /* ═══════════════════════════════════════════
    POST /api/auth/register
 ═══════════════════════════════════════════ */
@@ -118,13 +155,13 @@ async function register(req, res) {
       return res.status(200).json({ message: 'Registration successful' });
     }
 
-    if (!username || !isValidUsername(username)) {
+    if (typeof username !== 'string' || !isValidUsername(username.trim())) {
       return res
         .status(400)
         .json({ error: 'Username must be 3-30 characters, alphanumeric or underscore only' });
     }
 
-    if (!email || !isValidEmail(email)) {
+    if (typeof email !== 'string' || email.trim().length > 254 || !isValidEmail(email.trim().toLowerCase())) {
       return res.status(400).json({ error: 'Invalid email format' });
     }
 
@@ -134,25 +171,26 @@ async function register(req, res) {
       });
     }
 
-    const existingUser = await User.findOne({
-      $or: [{ email }, { username }],
-    });
+    const cleanUsername = username.trim();
+    const cleanEmail = email.trim().toLowerCase();
 
-    const IS_DEV = process.env.NODE_ENV !== 'production';
+    const existingUser = await User.findOne({
+      $or: [{ email: cleanEmail }, { username: cleanUsername }],
+    });
 
     if (existingUser) {
       
       // If username exists, always block
-      if (existingUser.username === username) {
+      if (existingUser.username === cleanUsername) {
         return res.status(409).json({ error: 'Username already taken' });
       }
       
       // If email exists but is not verified, allow re-registration by deleting the old account
-      if (existingUser.email === email && !existingUser.emailVerified) {
+      if (existingUser.email === cleanEmail && !existingUser.emailVerified) {
         await User.deleteOne({ _id: existingUser._id });
       } 
       // If email exists and is verified, block
-      else if (existingUser.email === email && existingUser.emailVerified) {
+      else if (existingUser.email === cleanEmail && existingUser.emailVerified) {
         return res.status(409).json({ error: 'Email already registered and verified' });
       }
     }
@@ -160,8 +198,8 @@ async function register(req, res) {
     const passwordHash = await bcrypt.hash(password, 12);
 
     const user = new User({
-      username,
-      email,
+      username: cleanUsername,
+      email: cleanEmail,
       passwordHash,
       emailVerified: false,
     });
@@ -172,24 +210,22 @@ async function register(req, res) {
     await user.save();
 
     // Send verification email with OTP (non-blocking — don't let email failure block registration)
-    sendVerificationEmail(email, verificationOTP).catch((err) => {
+    sendVerificationEmail(cleanEmail, verificationOTP).catch((err) => {
       // eslint-disable-next-line no-console
       console.error('Failed to send verification email:', err.message);
     });
 
     const token = mintToken(user);
 
-    secLogger.logRegistration(req, username, email);
+    secLogger.logRegistration(req, cleanUsername, cleanEmail);
 
     setTokenCookie(res, token);
 
-    // Only expose demo verificationOTP if Resend is NOT configured (dev/sandbox fallback)
-    const isLiveEmailConfigured = Boolean(process.env.RESEND_API_KEY);
     const responsePayload = {
       token,
       user: user.toSafeObject(),
     };
-    if (!isLiveEmailConfigured) {
+    if (process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEMO_OTP === 'true') {
       responsePayload.verificationOTP = verificationOTP;
     }
 
@@ -214,12 +250,18 @@ async function login(req, res) {
       return res.status(200).json({ message: 'Login successful' });
     }
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+
     /* ── Check per-account lockout ── */
-    const attempts = await getLoginAttempts(email);
+    const attempts = await getLoginAttempts(cleanEmail);
     if (attempts >= MAX_LOGIN_ATTEMPTS) {
       return res.status(429).json({
         error: `Account temporarily locked. Please try again in ${LOCKOUT_MINUTES} minutes.`,
@@ -228,19 +270,19 @@ async function login(req, res) {
       });
     }
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: cleanEmail });
 
     if (!user) {
       // Increment even for non-existent users to prevent user enumeration timing attacks
-      await incrementLoginAttempts(email);
-      secLogger.logLoginFailed(req, email, 'user not found', MAX_LOGIN_ATTEMPTS - (attempts + 1));
+      await incrementLoginAttempts(cleanEmail);
+      secLogger.logLoginFailed(req, cleanEmail, 'user not found', MAX_LOGIN_ATTEMPTS - (attempts + 1));
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     /* ── Check DB-level lockout (fallback if Redis was down when lock was set) ── */
     if (user.isLocked()) {
       return res.status(429).json({
-        error: `Account temporarily locked. Please try again later.`,
+        error: 'Account temporarily locked. Please try again later.',
         locked: true,
       });
     }
@@ -248,7 +290,7 @@ async function login(req, res) {
     const isMatch = await user.comparePassword(password);
 
     if (!isMatch) {
-      const newAttempts = await incrementLoginAttempts(email);
+      const newAttempts = await incrementLoginAttempts(cleanEmail);
 
       // Also track in DB as fallback
       const update = { $inc: { loginAttempts: 1 } };
@@ -260,21 +302,19 @@ async function login(req, res) {
       const remaining = MAX_LOGIN_ATTEMPTS - newAttempts;
 
       if (remaining <= 0) {
-        secLogger.logAccountLocked(req, email);
-      } else {
-        secLogger.logLoginFailed(req, email, 'wrong password', remaining);
+        secLogger.logAccountLocked(req, cleanEmail);
+        return res.status(429).json({
+          error: `Account temporarily locked. Please try again in ${LOCKOUT_MINUTES} minutes.`,
+          locked: true,
+        });
       }
 
-      return res.status(401).json({
-        error: remaining > 0
-          ? `Invalid credentials. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
-          : `Account locked. Please try again in ${LOCKOUT_MINUTES} minutes.`,
-        attemptsRemaining: Math.max(0, remaining),
-      });
+      secLogger.logLoginFailed(req, cleanEmail, 'wrong password', remaining);
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     /* ── Successful login — reset counters ── */
-    await clearLoginAttempts(email);
+    await clearLoginAttempts(cleanEmail);
     await User.findByIdAndUpdate(user._id, {
       lastActive: new Date(),
       loginAttempts: 0,
@@ -338,13 +378,18 @@ async function checkSession(req, res) {
       return res.status(200).json({ authenticated: false, reason: err.name });
     }
 
-    const user = await User.findById(decoded.id).select('-passwordHash');
+    const user = await User.findById(decoded.id);
     if (!user) {
       if (tokenFromCookie) clearTokenCookie(res);
       return res.status(200).json({ authenticated: false, reason: 'user_not_found' });
     }
 
-    return res.status(200).json({ authenticated: true, user });
+    if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      if (tokenFromCookie) clearTokenCookie(res);
+      return res.status(200).json({ authenticated: false, reason: 'session_revoked' });
+    }
+
+    return res.status(200).json({ authenticated: true, user: user.toSafeObject() });
   } catch (error) {
     console.error('Error in checkSession:', error);
     return res.status(200).json({ authenticated: false });
@@ -356,13 +401,13 @@ async function checkSession(req, res) {
 ═══════════════════════════════════════════ */
 async function getMe(req, res) {
   try {
-    const user = await User.findById(req.user.id).select('-passwordHash');
+    const user = await User.findById(req.user.id);
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    return res.status(200).json({ user });
+    return res.status(200).json({ user: user.toSafeObject() });
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error('Error in getMe controller:', error);
@@ -375,7 +420,7 @@ async function getMe(req, res) {
 ═══════════════════════════════════════════ */
 async function refresh(req, res) {
   try {
-    const user = await User.findById(req.user.id).select('-passwordHash');
+    const user = await User.findById(req.user.id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -384,7 +429,7 @@ async function refresh(req, res) {
 
     setTokenCookie(res, token);
 
-    return res.status(200).json({ token, user });
+    return res.status(200).json({ token, user: user.toSafeObject() });
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error('Error in refresh controller:', error);
@@ -399,7 +444,7 @@ async function changePassword(req, res) {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
       return res.status(400).json({ error: 'Current password and new password are required' });
     }
 
@@ -420,7 +465,12 @@ async function changePassword(req, res) {
     }
 
     user.passwordHash = await bcrypt.hash(newPassword, 12);
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
+
+    // Rotate session cookie for current browser while invalidating all prior JWTs
+    const rotatedToken = mintToken(user);
+    setTokenCookie(res, rotatedToken);
 
     secLogger.logPasswordChanged(req, req.user.id);
 
@@ -439,14 +489,15 @@ async function forgotPassword(req, res) {
   try {
     const { email } = req.body;
 
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ error: 'Email is required' });
     }
 
+    const cleanEmail = email.trim().toLowerCase();
     // Always respond with success to prevent user enumeration
     const successMsg = 'If an account with that email exists, a reset link has been sent.';
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(200).json({ message: successMsg });
     }
@@ -454,9 +505,9 @@ async function forgotPassword(req, res) {
     const rawToken = user.createPasswordResetToken();
     await user.save();
 
-    await sendPasswordResetEmail(email, rawToken);
+    await sendPasswordResetEmail(cleanEmail, rawToken);
 
-    secLogger.logPasswordReset(req, email);
+    secLogger.logPasswordReset(req, cleanEmail);
 
     return res.status(200).json({ message: successMsg });
   } catch (error) {
@@ -474,7 +525,11 @@ async function resetPassword(req, res) {
     const { token } = req.params;
     const { password } = req.body;
 
-    if (!password) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{16,128}$/i.test(token)) {
+      return res.status(400).json({ error: 'Invalid or expired reset token' });
+    }
+
+    if (typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'New password is required' });
     }
 
@@ -501,6 +556,7 @@ async function resetPassword(req, res) {
     user.passwordResetExpires = null;
     user.loginAttempts = 0;
     user.lockUntil = null;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
 
     // Clear Redis lockout too
@@ -521,43 +577,52 @@ async function verifyEmailOTP(req, res) {
   try {
     const { email, otp } = req.body;
 
-    if (!email || !otp) {
+    if (typeof email !== 'string' || typeof otp !== 'string' || !email.trim() || !otp.trim()) {
       return res.status(400).json({ error: 'Email and OTP are required' });
     }
 
-    if (!isValidEmail(email)) {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanOtp = otp.trim();
+
+    if (!isValidEmail(cleanEmail)) {
       return res.status(400).json({ error: 'Invalid email format' });
     }
 
-    if (!/^\d{6}$/.test(otp)) {
+    if (!/^\d{6}$/.test(cleanOtp)) {
       return res.status(400).json({ error: 'OTP must be 6 digits' });
     }
 
-    const user = await User.findOne({ email });
-
-    if (!user) {
-      return res.status(400).json({ error: 'Invalid email or OTP' });
+    const otpAttempts = await getOtpAttempts(cleanEmail);
+    if (otpAttempts >= MAX_OTP_ATTEMPTS) {
+      return res.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new code.' });
     }
 
-    if (user.emailVerified) {
-      return res.status(200).json({ message: 'Email already verified' });
+    const user = await User.findOne({ email: cleanEmail });
+
+    if (!user || user.emailVerified) {
+      await incrementOtpAttempts(cleanEmail);
+      return res.status(400).json({ error: 'Invalid or expired OTP' });
     }
 
     // Hash the incoming OTP and compare with stored hash (OTPs are never stored in plain text)
-    const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    const otpHash = crypto.createHash('sha256').update(cleanOtp).digest('hex');
     if (user.emailVerificationOTP !== otpHash || !user.emailVerificationOTPExpires || user.emailVerificationOTPExpires < Date.now()) {
+      const nextAttempts = await incrementOtpAttempts(cleanEmail);
+      if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+        user.emailVerificationOTP = null;
+        user.emailVerificationOTPExpires = null;
+        await user.save();
+        secLogger.logSuspiciousActivity(req, `OTP brute-force threshold reached for ${cleanEmail}`);
+      }
       return res.status(400).json({ error: 'Invalid or expired OTP' });
     }
 
     // Verify email and clear OTP
+    await clearOtpAttempts(cleanEmail);
     user.emailVerified = true;
     user.emailVerificationOTP = null;
     user.emailVerificationOTPExpires = null;
     await user.save();
-
-    console.log('\n✅ ══════════════════════════════════════');
-    console.log(`   📧 Email verified successfully: ${email}`);
-    console.log('══════════════════════════════════════\n');
 
     return res.status(200).json({ message: 'Email verified successfully!' });
   } catch (error) {
@@ -584,16 +649,15 @@ async function resendVerificationOTP(req, res) {
 
     const verificationOTP = user.createEmailVerificationOTP();
     await user.save();
+    await clearOtpAttempts(user.email);
 
     try {
       await sendVerificationEmail(user.email, verificationOTP);
     } catch (emailErr) {
       // eslint-disable-next-line no-console
       console.error('Failed to send verification email during resend:', emailErr.message);
-      // Fallback for sandboxed Resend or missing keys during testing
-      return res.status(200).json({
-        message: 'Email delivery failed, but a new OTP was generated.',
-        demoOTP: verificationOTP,
+      return res.status(503).json({
+        error: 'Failed to deliver verification email. Please try again later.',
       });
     }
 

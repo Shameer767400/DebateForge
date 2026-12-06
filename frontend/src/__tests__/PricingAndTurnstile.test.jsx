@@ -216,8 +216,6 @@ describe('TurnstileWidget & PricingPage Payment Flows', () => {
       razorpay_order_id: 'order_123',
       razorpay_payment_id: 'pay_456',
       razorpay_signature: 'sig_789',
-      planId: 'pro',
-      billingCycle: 'daily',
     });
     expect(mockRefreshSession).toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard?upgraded=true&plan=day_pass');

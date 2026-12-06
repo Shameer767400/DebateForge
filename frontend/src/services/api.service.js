@@ -11,10 +11,13 @@ const API_BASE = process.env.REACT_APP_API_URL || '';
 export const apiService = axios.create({
   baseURL: API_BASE,
   withCredentials: true,
+  headers: { 'X-Requested-With': 'XMLHttpRequest' },
 });
 
 apiService.interceptors.request.use(
   (config) => {
+    config.headers = config.headers || {};
+    config.headers['X-Requested-With'] = 'XMLHttpRequest';
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;

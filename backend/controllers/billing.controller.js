@@ -61,12 +61,12 @@ async function createOrder(req, res) {
 
     const { planId, billingCycle = 'monthly' } = req.body;
 
-    if (!['pro', 'institution'].includes(planId)) {
-      return res.status(400).json({ error: `Invalid plan: ${planId}` });
+    if (typeof planId !== 'string' || !['pro', 'institution'].includes(planId)) {
+      return res.status(400).json({ error: 'Invalid plan selected' });
     }
 
-    if (!['daily', 'monthly', 'yearly'].includes(billingCycle)) {
-      return res.status(400).json({ error: `Invalid billing cycle: ${billingCycle}` });
+    if (typeof billingCycle !== 'string' || !['daily', 'monthly', 'yearly'].includes(billingCycle)) {
+      return res.status(400).json({ error: 'Invalid billing cycle selected' });
     }
 
     const amount = razorpayService.getPlanAmount(planId, billingCycle);
@@ -148,7 +148,10 @@ async function createOrder(req, res) {
     });
   } catch (err) {
     console.error('[Billing] createOrder error:', err);
-    return res.status(500).json({ error: err.message || 'Failed to create payment order' });
+    const msg = process.env.NODE_ENV === 'production'
+      ? 'Failed to create payment order'
+      : err.message || 'Failed to create payment order';
+    return res.status(500).json({ error: msg });
   }
 }
 
@@ -380,7 +383,17 @@ async function verifyPayment(req, res) {
       razorpay_signature,
     } = req.body;
 
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    if (
+      typeof razorpay_order_id !== 'string' ||
+      typeof razorpay_payment_id !== 'string' ||
+      typeof razorpay_signature !== 'string' ||
+      !razorpay_order_id.trim() ||
+      !razorpay_payment_id.trim() ||
+      !razorpay_signature.trim() ||
+      razorpay_order_id.length > 256 ||
+      razorpay_payment_id.length > 256 ||
+      razorpay_signature.length > 256
+    ) {
       return res.status(400).json({ error: 'Missing payment verification parameters' });
     }
 
@@ -513,13 +526,15 @@ async function handleWebhook(req, res) {
     return res.status(500).json({ error: 'Webhook secret not configured' });
   }
 
-  if (!signature) {
+  if (!signature || typeof signature !== 'string') {
+    secLogger.logSuspiciousActivity(req, 'Missing Razorpay webhook signature');
     return res.status(400).json({ error: 'Missing x-razorpay-signature header' });
   }
 
   // Validate webhook HMAC signature over raw body
   const isValid = razorpayService.verifyWebhookSignature(req.body, signature);
   if (!isValid) {
+    secLogger.logSuspiciousActivity(req, 'Invalid Razorpay webhook signature');
     console.warn('[Billing] Webhook signature verification failed');
     return res.status(400).json({ error: 'Invalid webhook signature' });
   }

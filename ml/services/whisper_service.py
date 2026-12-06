@@ -43,9 +43,10 @@ def detect_lang_from_text(text: str) -> str:
 # ── Toggle: local Whisper vs Gemini API ──
 USE_LOCAL_STT = os.getenv("USE_LOCAL_STT", "false").lower() == "true"
 
-# Configure Gemini (only if using API mode)
-if not USE_LOCAL_STT:
-    genai.configure(api_key=os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY"))
+# Configure Gemini (only if using API mode and GEMINI_API_KEY is present)
+_gemini_key = os.getenv("GEMINI_API_KEY")
+if not USE_LOCAL_STT and _gemini_key:
+    genai.configure(api_key=_gemini_key)
 
 # ── Local Whisper model (lazy singleton) ──
 _whisper_model = None
@@ -132,7 +133,7 @@ async def _transcribe_local(audio_bytes: bytes, topic: str = "", mime_type: str 
             "duration_ms": 0,
             "word_count": 0,
             "success": False,
-            "error": str(e),
+            "error": "Local transcription failed",
         }
 
 
@@ -227,7 +228,7 @@ async def _transcribe_gemini(audio_bytes: bytes, topic: str = "", mime_type: str
             "duration_ms": 0,
             "word_count": 0,
             "success": False,
-            "error": str(e),
+            "error": "Gemini transcription failed",
         }
 
 
@@ -293,7 +294,7 @@ async def _transcribe_openai_whisper(audio_bytes: bytes, topic: str = "", mime_t
                 "duration_ms": 0,
                 "word_count": 0,
                 "success": False,
-                "error": f"OpenAI API error: {response.text}",
+                "error": "Upstream transcription request failed",
             }
 
         res_json = response.json()
@@ -342,7 +343,7 @@ async def _transcribe_openai_whisper(audio_bytes: bytes, topic: str = "", mime_t
             "duration_ms": 0,
             "word_count": 0,
             "success": False,
-            "error": str(e),
+            "error": "OpenAI transcription failed",
         }
 
 

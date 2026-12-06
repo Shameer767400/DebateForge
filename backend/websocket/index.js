@@ -327,8 +327,8 @@ function initWebSocket(server) {
   });
 
 
-  /* ── JWT auth middleware ── */
-  io.use((socket, next) => {
+  /* ── JWT auth middleware (DB-backed role + tokenVersion check) ── */
+  io.use(async (socket, next) => {
     // Try cookie first (set by HTTP-only cookie on login), then fall back to auth.token
     const cookieHeader = socket.handshake.headers?.cookie || '';
     const tokenFromCookie = cookieHeader.split(';').map(c => c.trim())
@@ -338,7 +338,18 @@ function initWebSocket(server) {
     const token = cookieToken || socket.handshake.auth?.token;
     if (!token) return next(new Error('No token'));
     try {
-      socket.user = jwt.verify(token, process.env.JWT_SECRET);
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const user = await User.findById(decoded.id).select('role username email tokenVersion');
+      if (!user) return next(new Error('Invalid token'));
+      if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+        return next(new Error('Session invalidated'));
+      }
+      socket.user = {
+        id: user._id.toString(),
+        username: user.username,
+        email: user.email,
+        role: user.role,
+      };
       next();
     } catch {
       next(new Error('Invalid token'));
@@ -560,7 +571,7 @@ function initWebSocket(server) {
         emitCompletedDebateToSocket(socket, debate);
       } catch (e) {
         secLogger.error(`[WS] ERROR in join_debate:`, e);
-        socket.emit('error', { message: e.message });
+        socket.emit('error', { message: 'Failed to join debate session' });
       }
     });
 
@@ -569,6 +580,7 @@ function initWebSocket(server) {
     ─────────────────────────────────────── */
     socket.on('set_language', async ({ debateId, lang } = {}) => {
       if (!wsRateLimiter(socket, 'set_language')) return;
+      if (typeof debateId !== 'string' || !debateId) return;
       try {
         const sessionRaw = await redisClient.get(`session:${debateId}`);
         // If the session doesn't exist yet, silently return.
@@ -587,18 +599,29 @@ function initWebSocket(server) {
 
         await redisClient.setex(`session:${debateId}`, 3600, JSON.stringify(session));
       } catch (e) {
-        socket.emit('error', { message: e.message });
+        secLogger.error('[WS] set_language error:', e);
+        socket.emit('error', { message: 'Failed to update language preference' });
       }
     });
 
     /* ────────────────────────────────────────
        audio_chunk — buffer incoming PCM/webm
     ─────────────────────────────────────── */
-    socket.on('audio_chunk', ({ debateId, chunk }) => {
+    const MAX_AUDIO_BUFFER_BYTES = 10 * 1024 * 1024; // 10 MB cap per turn
+    socket.on('audio_chunk', ({ debateId, chunk } = {}) => {
       if (!wsRateLimiter(socket, 'audio_chunk')) return;
       try {
+        if (typeof debateId !== 'string' || !socket.rooms?.has(debateId)) return;
+        if (!chunk) return;
+        const buf = Buffer.from(chunk);
+        const currentBytes = socket._audioBufferBytes || 0;
+        if (currentBytes + buf.length > MAX_AUDIO_BUFFER_BYTES) {
+          socket.emit('error', { message: 'Audio recording exceeded 10 MB limit.' });
+          return;
+        }
         if (!socket.audioBuffer) socket.audioBuffer = [];
-        socket.audioBuffer.push(Buffer.from(chunk));
+        socket.audioBuffer.push(buf);
+        socket._audioBufferBytes = currentBytes + buf.length;
       } catch (e) {
         // eslint-disable-next-line no-console
         secLogger.error('[WS] audio_chunk error:', e.message);
@@ -637,6 +660,7 @@ function initWebSocket(server) {
       
       const chunks = socket.audioBuffer || [];
       socket.audioBuffer = []; // Clear current buffer
+      socket._audioBufferBytes = 0;
       
       const currentParticipant = (session.participants || []).find((p) => (p.id || p.userId) === socket.user.id);
       const speakerName = currentParticipant?.name || socket.user.username || 'You';
@@ -646,7 +670,9 @@ function initWebSocket(server) {
       /* If no audio chunks but we have a transcript fallback from SpeechRecognition,
          use it directly via transcript_direct path instead of silently dropping */
       if (chunks.length === 0) {
-        const fallbackText = String(transcriptFallback || '').trim();
+        const fallbackText = typeof transcriptFallback === 'string'
+          ? transcriptFallback.trim().slice(0, 5000)
+          : '';
         if (fallbackText) {
           /* Route through processTranscript (same as transcript_direct) */
           const detectedLanguage = detectLanguageFromText(fallbackText) || session.detectedLanguage || session.currentLanguage || 'en';
@@ -683,8 +709,9 @@ function initWebSocket(server) {
     /* ────────────────────────────────────────
        transcript_direct — fallback (no MediaRecorder)
     ─────────────────────────────────────── */
-    socket.on('transcript_direct', async ({ debateId, text }) => {
+    socket.on('transcript_direct', async ({ debateId, text } = {}) => {
       if (!wsRateLimiter(socket, 'transcript_direct')) return;
+      if (typeof debateId !== 'string' || !debateId) return;
       if (socket._turnInFlight) {
         return socket.emit('error', { message: 'Still processing your previous turn. Please wait.' });
       }
@@ -710,8 +737,12 @@ function initWebSocket(server) {
         return socket.emit('error', { message: 'Unauthorized' });
       }
 
-      if (!String(text || '').trim()) {
+      if (typeof text !== 'string' || !text.trim()) {
         return socket.emit('error', { message: 'Could not transcribe. Please try again.' });
+      }
+      const cleanText = text.trim();
+      if (cleanText.length > 5000) {
+        return socket.emit('error', { message: 'Argument text exceeds maximum 5000 characters.' });
       }
 
       const currentParticipant = (session.participants || []).find((p) => (p.id || p.userId) === socket.user.id);
@@ -719,12 +750,12 @@ function initWebSocket(server) {
       const speakerAvatar = currentParticipant?.avatar || null;
       const seatNumber = currentParticipant?.seatNumber || 1;
 
-      const detectedLanguage = detectLanguageFromText(text) || session.detectedLanguage || session.currentLanguage || 'en';
+      const detectedLanguage = detectLanguageFromText(cleanText) || session.detectedLanguage || session.currentLanguage || 'en';
       session.detectedLanguage = detectedLanguage;
       session.currentLanguage = resolveActiveLanguage(session, detectedLanguage);
 
       io.to(debateId).emit('transcript_final', {
-        text,
+        text: cleanText,
         language: session.currentLanguage,
         speakerName,
         speakerAvatar,
@@ -733,21 +764,34 @@ function initWebSocket(server) {
       });
       socket._turnInFlight = true;
       try {
-        await processTranscript(socket, session, debateId, text, speakerName);
+        await processTranscript(socket, session, debateId, cleanText, speakerName);
       } finally {
         socket._turnInFlight = false;
       }
     });
 
     /* ────────────────────────────────────────
-       gd_starting_countdown — broadcast 3s lobby countdown to all peers
+       gd_starting_countdown — broadcast 3s lobby countdown to all peers (host only)
     ─────────────────────────────────────── */
     socket.on('gd_starting_countdown', async ({ debateId, seconds = 3 } = {}) => {
-      if (!debateId) return;
-      io.to(debateId).emit('gd_starting_countdown', {
-        debateId,
-        seconds,
-      });
+      if (!wsRateLimiter(socket, 'gd_starting_countdown')) return;
+      if (typeof debateId !== 'string' || !debateId) return;
+      try {
+        const debate = await Debate.findOne({ _id: debateId, userId: socket.user.id }).select('_id');
+        if (!debate) {
+          return socket.emit('error', { message: 'Only the host can start the discussion countdown.' });
+        }
+        const safeSeconds = Number.isFinite(Number(seconds))
+          ? Math.min(10, Math.max(1, Math.round(Number(seconds))))
+          : 3;
+        io.to(debateId).emit('gd_starting_countdown', {
+          debateId,
+          seconds: safeSeconds,
+        });
+      } catch (e) {
+        secLogger.error('[WS] gd_starting_countdown error:', e);
+        socket.emit('error', { message: 'Failed to start discussion countdown' });
+      }
     });
 
     /* ────────────────────────────────────────
@@ -845,7 +889,8 @@ function initWebSocket(server) {
         }
         await redisClient.del(`session:${debateId}`).catch(() => {});
       } catch (e) {
-        socket.emit('error', { message: e.message });
+        secLogger.error('[WS] end_debate error:', e);
+        socket.emit('error', { message: 'Failed to end debate session' });
       } finally {
         endingDebates.delete(debateId);
       }
@@ -1568,9 +1613,9 @@ async function callMLService(path, data, method = 'POST') {
   const url = `${baseUrl}${path}`;
   const config = {
     timeout: 10000,
-    headers: {
-      'X-ML-API-Key': process.env.ML_API_KEY,
-    },
+    headers: process.env.ML_API_KEY
+      ? { 'X-ML-API-Key': process.env.ML_API_KEY }
+      : {},
   };
 
   if (data && typeof data.getHeaders === 'function') {

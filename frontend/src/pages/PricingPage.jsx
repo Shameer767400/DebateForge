@@ -19,6 +19,7 @@ import { useApi } from '../hooks/useApi';
 import SEOHead from '../components/SEOHead';
 import { StickySubNav } from '../components/SiteChrome';
 import { trackEvent } from '../utils/analytics';
+import { sanitizeRedirectPath } from '../utils/url';
 import '../styles/theme.css';
 import '../styles/pricing.css';
 
@@ -411,8 +412,6 @@ export default function PricingPage() {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
-                planId: effectivePlanId,
-                billingCycle: effectiveBillingCycle,
               });
 
               if (verification.verified) {
@@ -569,7 +568,16 @@ export default function PricingPage() {
           <div className="in-app-banner-actions">
             {inAppInfo.isAndroid ? (
               <a
-                href={`intent://${typeof window !== 'undefined' ? window.location.host + window.location.pathname + window.location.search : 'www.debateforge.tech/pricing'}#Intent;scheme=https;package=com.android.chrome;end`}
+                href={(() => {
+                  const safePath = sanitizeRedirectPath(
+                    typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/pricing',
+                    '/pricing'
+                  );
+                  const safeHost = typeof window !== 'undefined' && /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(window.location.host)
+                    ? window.location.host
+                    : 'www.debateforge.tech';
+                  return encodeURI(`intent://${safeHost}${safePath}#Intent;scheme=https;package=com.android.chrome;end`);
+                })()}
                 className="in-app-banner-btn in-app-banner-btn--primary"
               >
                 Open in Chrome

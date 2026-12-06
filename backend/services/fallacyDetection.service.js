@@ -38,9 +38,9 @@ async function detectFallacy({ argument, context = [], userId = '' }) {
       user_id: userId,
     }, {
       timeout: 10_000,
-      headers: {
-        'X-ML-API-Key': process.env.ML_API_KEY,
-      },
+      headers: process.env.ML_API_KEY
+        ? { 'X-ML-API-Key': process.env.ML_API_KEY }
+        : {},
     });
 
     return response.data;

@@ -5,13 +5,14 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-# Ensure tests use local memory mode
+# Ensure tests use local memory mode & test API key
 os.environ["USE_LOCAL_MEMORY"] = "true"
+os.environ.setdefault("ML_API_KEY", "test-ml-api-key-123456")
 
 from main import app
 from routers.memory import FAISS_DIR
 
-client = TestClient(app)
+client = TestClient(app, headers={"X-ML-API-Key": os.environ["ML_API_KEY"]})
 
 TEST_USER_ID = "test_user_memory_123"
 TEST_DEBATE_ID = "test_debate_456"

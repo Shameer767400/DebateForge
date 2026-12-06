@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 
 const {
   getAllTopics,
@@ -6,8 +7,25 @@ const {
   proposeTopic,
 } = require('../controllers/topics.controller');
 const { protect } = require('../middleware/auth.middleware');
+const { createRateLimitStore } = require('../utils/rateLimitStore');
+const { rateLimitKeyGenerator } = require('../utils/clientIp');
+const secLogger = require('../services/security-logger.service');
 
 const router = express.Router();
+
+const voteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
+  store: createRateLimitStore('topic-vote'),
+  skip: () => process.env.NODE_ENV === 'test',
+  handler: (req, res) => {
+    secLogger.logRateLimitHit(req, 'topic-vote');
+    res.status(429).json({ error: 'Too many vote requests. Please slow down.' });
+  },
+});
 
 /**
  * @swagger
@@ -55,7 +73,7 @@ router.get('/', getAllTopics);
  *       200:
  *         description: Vote recorded
  */
-router.post('/vote/:id', protect, voteOnTopic);
+router.post('/vote/:id', protect, voteLimiter, voteOnTopic);
 
 /**
  * @swagger

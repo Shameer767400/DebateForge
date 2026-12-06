@@ -1,12 +1,9 @@
+const mongoose = require('mongoose');
 const Feedback = require('../models/Feedback');
 const { Debate, User } = require('../models');
+const { stripHtml } = require('../utils/sanitize');
 
-/**
- * Strip HTML tags from a string.
- */
-function stripHtml(str) {
-  return str.replace(/<[^>]*>/g, '');
-}
+const VALID_CATEGORIES = ['review', 'suggestion', 'feature_request', 'bug_report'];
 
 /**
  * POST / — Submit feedback (one per user).
@@ -29,8 +26,8 @@ exports.submitFeedback = async (req, res) => {
     }
 
     // Validate rating
-    if (rating == null || rating < 1 || rating > 5) {
-      return res.status(400).json({ error: 'Rating must be between 1 and 5' });
+    if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({ error: 'Rating must be an integer between 1 and 5' });
     }
 
     // Validate reviewText
@@ -43,8 +40,7 @@ exports.submitFeedback = async (req, res) => {
     }
 
     // Validate category
-    const validCategories = ['review', 'suggestion', 'feature_request', 'bug_report'];
-    if (category && !validCategories.includes(category)) {
+    if (category !== undefined && (typeof category !== 'string' || !VALID_CATEGORIES.includes(category))) {
       return res.status(400).json({ error: 'Invalid category' });
     }
 
@@ -65,7 +61,8 @@ exports.submitFeedback = async (req, res) => {
 
     return res.status(201).json({ message: 'Feedback submitted successfully', feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] submitFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -85,7 +82,8 @@ exports.getMyFeedback = async (req, res) => {
       totalDebates: user?.totalDebates || debatesCount || 0,
     });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] getMyFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -102,13 +100,16 @@ exports.updateMyFeedback = async (req, res) => {
     const { rating, reviewText, category, isPublic } = req.body;
 
     if (rating != null) {
-      if (rating < 1 || rating > 5) {
-        return res.status(400).json({ error: 'Rating must be between 1 and 5' });
+      if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+        return res.status(400).json({ error: 'Rating must be an integer between 1 and 5' });
       }
       feedback.rating = rating;
     }
 
     if (reviewText != null) {
+      if (typeof reviewText !== 'string') {
+        return res.status(400).json({ error: 'Review text must be a string' });
+      }
       const sanitized = stripHtml(reviewText).trim();
       if (sanitized.length < 10 || sanitized.length > 1000) {
         return res.status(400).json({ error: 'Review text must be between 10 and 1000 characters' });
@@ -116,9 +117,8 @@ exports.updateMyFeedback = async (req, res) => {
       feedback.reviewText = sanitized;
     }
 
-    const validCategories = ['review', 'suggestion', 'feature_request', 'bug_report'];
     if (category != null) {
-      if (!validCategories.includes(category)) {
+      if (typeof category !== 'string' || !VALID_CATEGORIES.includes(category)) {
         return res.status(400).json({ error: 'Invalid category' });
       }
       feedback.category = category;
@@ -131,7 +131,8 @@ exports.updateMyFeedback = async (req, res) => {
     await feedback.save();
     return res.status(200).json({ message: 'Feedback updated successfully', feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] updateMyFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -146,7 +147,8 @@ exports.deleteMyFeedback = async (req, res) => {
     }
     return res.status(200).json({ message: 'Feedback deleted successfully' });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] deleteMyFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -170,7 +172,8 @@ exports.getPublicFeedback = async (req, res) => {
 
     return res.status(200).json({ feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] getPublicFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -216,7 +219,8 @@ exports.getFeedbackStats = async (req, res) => {
       byCategory,
     });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] getFeedbackStats error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -231,11 +235,22 @@ exports.adminGetAllFeedback = async (req, res) => {
 
     // Build filter
     const filter = {};
-    if (req.query.rating) filter.rating = parseInt(req.query.rating, 10);
-    if (req.query.category) filter.category = req.query.category;
-    if (req.query.isPublic !== undefined) filter.isPublic = req.query.isPublic === 'true';
-    if (req.query.isApproved !== undefined) filter.isApproved = req.query.isApproved === 'true';
-    if (req.query.isHidden !== undefined) filter.isHidden = req.query.isHidden === 'true';
+    if (req.query.rating !== undefined) {
+      const parsedRating = parseInt(req.query.rating, 10);
+      if (parsedRating >= 1 && parsedRating <= 5) filter.rating = parsedRating;
+    }
+    if (typeof req.query.category === 'string' && VALID_CATEGORIES.includes(req.query.category)) {
+      filter.category = req.query.category;
+    }
+    if (req.query.isPublic === 'true' || req.query.isPublic === 'false') {
+      filter.isPublic = req.query.isPublic === 'true';
+    }
+    if (req.query.isApproved === 'true' || req.query.isApproved === 'false') {
+      filter.isApproved = req.query.isApproved === 'true';
+    }
+    if (req.query.isHidden === 'true' || req.query.isHidden === 'false') {
+      filter.isHidden = req.query.isHidden === 'true';
+    }
 
     const [items, total] = await Promise.all([
       Feedback.find(filter)
@@ -256,7 +271,8 @@ exports.adminGetAllFeedback = async (req, res) => {
       },
     });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] adminGetAllFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -265,6 +281,9 @@ exports.adminGetAllFeedback = async (req, res) => {
  */
 exports.adminModerateFeedback = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid feedback ID' });
+    }
     const feedback = await Feedback.findById(req.params.id);
     if (!feedback) {
       return res.status(404).json({ error: 'Feedback not found' });
@@ -275,16 +294,21 @@ exports.adminModerateFeedback = async (req, res) => {
     if (isApproved != null) feedback.isApproved = !!isApproved;
     if (isHidden != null) feedback.isHidden = !!isHidden;
     if (adminNote != null) {
-      if (adminNote.length > 500) {
+      if (typeof adminNote !== 'string') {
+        return res.status(400).json({ error: 'Admin note must be a string' });
+      }
+      const cleanNote = stripHtml(adminNote).trim();
+      if (cleanNote.length > 500) {
         return res.status(400).json({ error: 'Admin note must be 500 characters or fewer' });
       }
-      feedback.adminNote = adminNote;
+      feedback.adminNote = cleanNote;
     }
 
     await feedback.save();
     return res.status(200).json({ message: 'Feedback moderated successfully', feedback });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] adminModerateFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -299,6 +323,7 @@ exports.adminExportFeedback = async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="feedback-export.json"');
     return res.status(200).json(feedback);
   } catch (err) {
-    return res.status(500).json({ error: 'Server error', details: err.message });
+    console.error('[feedback] adminExportFeedback error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };

@@ -29,6 +29,10 @@ const { scheduleNotificationJobs } = require('./jobs/notifications.job');
 const secLogger = require('./services/security-logger.service');
 const { rateLimitKeyGenerator } = require('./utils/clientIp');
 const aiOrchestrator = require('./services/aiOrchestrator.service');
+const { blockNoSqlInjection } = require('./utils/sanitize');
+const { protect } = require('./middleware/auth.middleware');
+const { requireRole } = require('./middleware/rbac.middleware');
+const { csrfProtection } = require('./middleware/csrf.middleware');
 
 const initWebSocket = require('./websocket/index');
 
@@ -54,9 +58,24 @@ for (const key of REQUIRED_ENV) {
   }
 }
 
+const WEAK_SECRET_PATTERNS = [
+  /change[_-]?me/i,
+  /your[_-]?.*secret/i,
+  /placeholder/i,
+  /example/i,
+  /^default/i,
+  /^12345/,
+];
+
 if (process.env.JWT_SECRET && process.env.JWT_SECRET.length < 32) {
   // eslint-disable-next-line no-console
   console.error('❌ FATAL: JWT_SECRET must be at least 32 characters');
+  process.exit(1);
+}
+
+if (IS_PROD && WEAK_SECRET_PATTERNS.some((p) => p.test(process.env.JWT_SECRET || ''))) {
+  // eslint-disable-next-line no-console
+  console.error('❌ FATAL: JWT_SECRET uses a weak/placeholder value in production');
   process.exit(1);
 }
 
@@ -67,16 +86,43 @@ for (const key of RECOMMENDED_ENV) {
   }
 }
 
+if (IS_PROD) {
+  for (const prodKey of ['CLOUDFLARE_ORIGIN_SECRET', 'ML_API_KEY', 'RAZORPAY_WEBHOOK_SECRET']) {
+    if (!process.env[prodKey]) {
+      // eslint-disable-next-line no-console
+      console.warn(`⚠️  Production security warning: ${prodKey} is not configured`);
+    }
+  }
+}
+
 /* ═══════════════════════════════════════════
    1. SECURITY HEADERS (Helmet)
    — Prevents clickjacking, XSS, MIME sniffing,
      and hides server identity
 ═══════════════════════════════════════════ */
+const apiCsp = helmet.contentSecurityPolicy({
+  directives: {
+    defaultSrc: ["'none'"],
+    baseUri: ["'none'"],
+    formAction: ["'none'"],
+    frameAncestors: ["'none'"],
+  },
+});
+
 app.use(helmet({
-  contentSecurityPolicy: false,       // Let frontend handle CSP
-  crossOriginEmbedderPolicy: false,   // Allow cross-origin audio/images
+  contentSecurityPolicy: false, // Applied below for API routes (excluded on non-prod Swagger UI)
+  crossOriginEmbedderPolicy: false,
+  frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   hsts: IS_PROD ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
 }));
+
+app.use((req, res, next) => {
+  if (req.path === '/api-docs' || req.path.startsWith('/api-docs/')) {
+    return next();
+  }
+  return apiCsp(req, res, next);
+});
 
 // Hide Express fingerprint — makes it harder for bots to identify the stack
 app.disable('x-powered-by');
@@ -90,9 +136,21 @@ if (IS_PROD) {
   const parsedHops = Number.parseInt(process.env.TRUST_PROXY_HOPS || '2', 10);
   app.set('trust proxy', Number.isFinite(parsedHops) && parsedHops >= 0 ? parsedHops : 2);
 
+  const VALID_HOST_REGEX = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+  const allowedHosts = (process.env.ALLOWED_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+
   app.use((req, res, next) => {
     if (req.path !== '/health' && req.headers['x-forwarded-proto'] !== 'https') {
-      return res.redirect(301, `https://${req.headers.host}${req.url}`);
+      const host = String(req.headers.host || '').trim().toLowerCase();
+      const isHostValid = VALID_HOST_REGEX.test(host)
+        && (allowedHosts.length === 0 || allowedHosts.includes(host));
+      if (!isHostValid) {
+        return res.status(400).json({ error: 'Invalid Host header' });
+      }
+      return res.redirect(301, `https://${host}${req.url}`);
     }
     return next();
   });
@@ -114,31 +172,49 @@ app.use((req, _res, next) => {
 /* ═══════════════════════════════════════════
    2. CORS — only allow trusted origins
 ═══════════════════════════════════════════ */
-const { ALLOWED_ORIGINS, isOriginAllowed } = require('./config/cors');
+const { isOriginAllowed } = require('./config/cors');
 
-app.use(
+app.use((req, res, next) => {
   cors({
     origin: (origin, cb) => {
-      // Allow requests with no origin (e.g. mobile apps, curl, Postman)
       if (isOriginAllowed(origin)) return cb(null, true);
       secLogger.logSuspiciousActivity(
-        { headers: {}, originalUrl: '/cors', method: 'OPTIONS', ip: 'unknown' },
+        req,
         `CORS violation from origin: ${origin}`,
         { origin }
       );
-      cb(new Error(`CORS: origin ${origin} not allowed`));
+      const err = new Error('Origin not allowed by CORS');
+      err.status = 403;
+      return cb(err);
     },
     credentials: true,
-  })
-);
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token', 'X-Turnstile-Token'],
+  })(req, res, next);
+});
 
 /* ═══════════════════════════════════════════
    2b. RAZORPAY WEBHOOK — raw body required.
    MUST be mounted BEFORE express.json().
    Signature verification requires exact raw buffer.
 ═══════════════════════════════════════════ */
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
+  store: createRateLimitStore('webhook'),
+  skip: () => NODE_ENV === 'test',
+  handler: (req, res) => {
+    secLogger.logRateLimitHit(req, 'billing-webhook');
+    res.status(429).json({ error: 'Too many requests' });
+  },
+});
+
 app.post('/api/billing/webhook',
-  express.raw({ type: '*/*' }),
+  webhookLimiter,
+  express.raw({ type: '*/*', limit: '256kb' }),
   require('./controllers/billing.controller').handleWebhook
 );
 
@@ -149,6 +225,8 @@ app.post('/api/billing/webhook',
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
+app.use(csrfProtection);
+app.use(blockNoSqlInjection);
 
 // Structured access logging (combined format in prod, dev format in dev)
 app.use(morgan(IS_PROD ? 'combined' : 'dev'));
@@ -290,18 +368,41 @@ const uploadLimiter = rateLimit({
 });
 
 
+// 5h. OTP verification & resend: 5 per 15 min per IP
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKeyGenerator,
+  store: createRateLimitStore('otp'),
+  skip: skipInTest,
+  handler: rateLimitHandler('otp'),
+});
+
+
 /* ═══════════════════════════════════════════
    6. ROUTES — with targeted rate limiters
 ═══════════════════════════════════════════ */
 
 
 
-// Serve uploaded files (profile pics, etc.)
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Serve uploaded files (profile pics, etc.) with defensive headers
+app.use('/uploads', express.static(path.join(__dirname, 'uploads'), {
+  dotfiles: 'deny',
+  index: false,
+  setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  },
+}));
 
 // Apply targeted limiters before route handlers
 app.use('/api/auth/forgot-password', passwordResetLimiter);
 app.use('/api/auth/reset-password', passwordResetLimiter);
+app.use('/api/auth/verify-email-otp', otpLimiter);
+app.use('/api/auth/resend-verification-otp', otpLimiter);
 app.use('/api/auth/register', registrationLimiter);
 app.use('/api/auth', authLimiter, authRoutes);
 
@@ -327,18 +428,34 @@ app.use('/api/admin', adminRoutes);
 
 /* ═══════════════════════════════════════════
    6a. SWAGGER / OPENAPI DOCUMENTATION
-   — Interactive API docs at /api-docs
+   — Disabled in production by default; admin-only if enabled
 ═══════════════════════════════════════════ */
-try {
-  const swaggerUi = require('swagger-ui-express');
-  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
-    customCss: '.swagger-ui .topbar { display: none }',
-    customSiteTitle: 'DebateForge API Documentation',
-  }));
-  app.get('/api-docs.json', (_req, res) => res.json(swaggerSpec));
-} catch (e) {
-  // eslint-disable-next-line no-console
-  console.warn('⚠️  swagger-ui-express not installed, /api-docs disabled');
+const docsGuard = (req, res, next) => {
+  const isProdRuntime = process.env.NODE_ENV === 'production';
+  if (isProdRuntime && process.env.ENABLE_API_DOCS !== 'true') {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  if (isProdRuntime) {
+    return protect(req, res, (err) => {
+      if (err) return next(err);
+      return requireRole(['admin'])(req, res, next);
+    });
+  }
+  return next();
+};
+
+if (!IS_PROD || process.env.ENABLE_API_DOCS === 'true') {
+  try {
+    const swaggerUi = require('swagger-ui-express');
+    app.use('/api-docs', docsGuard, swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+      customCss: '.swagger-ui .topbar { display: none }',
+      customSiteTitle: 'DebateForge API Documentation',
+    }));
+    app.get('/api-docs.json', docsGuard, (_req, res) => res.json(swaggerSpec));
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('⚠️  swagger-ui-express not installed, /api-docs disabled');
+  }
 }
 
 /**
@@ -364,9 +481,16 @@ app.get('/health', (_req, res) => {
 
   const healthy = mongoState === 1 && aiStatus.status === 'operational';
 
-  res.status(healthy ? 200 : 503).json({
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(healthy ? 200 : 503).json({
+      status: healthy ? 'ok' : 'degraded',
+      uptime: Math.round(process.uptime()),
+    });
+  }
+
+  return res.status(healthy ? 200 : 503).json({
     status: healthy ? 'ok' : 'degraded',
-    env: NODE_ENV,
+    env: process.env.NODE_ENV || NODE_ENV,
     uptime: Math.round(process.uptime()),
     dependencies: {
       mongodb: mongoStates[mongoState] || 'unknown',
@@ -385,8 +509,9 @@ app.use((err, req, res, next) => {
   const statusCode = err.status || 500;
   secLogger.logAPIError(req, err, statusCode);
 
+  const isProdRuntime = process.env.NODE_ENV === 'production';
   // Never leak stack traces or internal error messages in production
-  const message = IS_PROD && statusCode >= 500
+  const message = isProdRuntime && statusCode >= 500
     ? 'Internal server error'
     : err.message || 'Internal server error';
 

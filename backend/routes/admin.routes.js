@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { protect } = require('../middleware/auth.middleware');
 const { requireRole } = require('../middleware/rbac.middleware');
 const { rateLimitKeyGenerator } = require('../utils/clientIp');
+const { createRateLimitStore } = require('../utils/rateLimitStore');
 const ctrl = require('../controllers/admin.controller');
 
 const router = express.Router();
@@ -20,6 +21,8 @@ const adminLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: rateLimitKeyGenerator,
+  store: createRateLimitStore('admin'),
+  skip: () => process.env.NODE_ENV === 'test',
   message: { error: 'Too many admin requests, please try again later.' },
 });
 

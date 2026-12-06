@@ -22,7 +22,7 @@ from typing import List, Dict, Optional, Tuple
 
 import numpy as np
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from models.store import model_store
 
@@ -48,9 +48,9 @@ router = APIRouter(tags=["fallacy"])
 
 
 class FallacyRequest(BaseModel):
-  argument: str
-  context: List[str] = []
-  user_id: str = ""
+  argument: str = Field(..., max_length=10000)
+  context: List[str] = Field(default_factory=list, max_length=20)
+  user_id: str = Field(default="", max_length=64)
 
 
 class FallacyResponse(BaseModel):

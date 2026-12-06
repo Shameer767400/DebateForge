@@ -1,26 +1,45 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 
 const { User, Debate } = require('../models');
 const redisClient = require('../config/redis');
+const { stripHtml } = require('../utils/sanitize');
 
 /* ── Multer config for avatar uploads ── */
 const avatarDir = path.join(__dirname, '..', 'uploads', 'avatars');
 if (!fs.existsSync(avatarDir)) fs.mkdirSync(avatarDir, { recursive: true });
+const resolvedAvatarDir = path.resolve(avatarDir);
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, avatarDir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.jpg';
-    cb(null, `${req.user.id}_${Date.now()}${ext}`);
-  },
-});
+/**
+ * Inspect binary magic bytes to verify genuine image format regardless of
+ * client-supplied MIME type or file extension.
+ */
+function detectImageFormat(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+  ) return 'png';
+  // GIF: GIF87a or GIF89a
+  const header6 = buf.subarray(0, 6).toString('ascii');
+  if (header6 === 'GIF87a' || header6 === 'GIF89a') return 'gif';
+  // WebP: RIFF....WEBP
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) return 'webp';
+  return null;
+}
 
 const avatarUpload = multer({
-  storage,
-  limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 }, // 2 MB
   fileFilter: (_req, file, cb) => {
     if (/^image\/(jpeg|png|gif|webp)$/.test(file.mimetype)) {
       cb(null, true);
@@ -35,12 +54,37 @@ async function uploadProfilePic(req, res) {
     if (err) {
       return res.status(400).json({ error: err.message || 'Upload failed' });
     }
-    if (!req.file) {
+    if (!req.file || !req.file.buffer) {
       return res.status(400).json({ error: 'No file provided' });
     }
+
+    const detectedExt = detectImageFormat(req.file.buffer);
+    if (!detectedExt) {
+      return res.status(400).json({ error: 'Invalid or corrupted image file' });
+    }
+
+    const safeFilename = `${String(req.user.id).replace(/[^a-zA-Z0-9_-]/g, '')}_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${detectedExt}`;
+    const targetPath = path.resolve(resolvedAvatarDir, safeFilename);
+    if (!targetPath.startsWith(resolvedAvatarDir + path.sep)) {
+      return res.status(400).json({ error: 'Invalid file path' });
+    }
+
     try {
-      const picUrl = `/uploads/avatars/${req.file.filename}`;
+      const existingUser = await User.findById(req.user.id).select('profilePicUrl');
+      await fs.promises.writeFile(targetPath, req.file.buffer, { mode: 0o644 });
+
+      const picUrl = `/uploads/avatars/${safeFilename}`;
       await User.findByIdAndUpdate(req.user.id, { profilePicUrl: picUrl });
+
+      // Remove prior avatar inside avatarDir if present
+      if (existingUser?.profilePicUrl && existingUser.profilePicUrl.startsWith('/uploads/avatars/')) {
+        const oldName = path.basename(existingUser.profilePicUrl);
+        const oldPath = path.resolve(resolvedAvatarDir, oldName);
+        if (oldPath.startsWith(resolvedAvatarDir + path.sep) && oldPath !== targetPath && fs.existsSync(oldPath)) {
+          fs.promises.unlink(oldPath).catch(() => {});
+        }
+      }
+
       return res.status(200).json({ profilePicUrl: picUrl });
     } catch (error) {
       console.error('Error uploading profile pic:', error);
@@ -53,8 +97,13 @@ async function removeProfilePic(req, res) {
   try {
     const user = await User.findById(req.user.id);
     if (user?.profilePicUrl) {
-      const filePath = path.join(__dirname, '..', user.profilePicUrl);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      if (user.profilePicUrl.startsWith('/uploads/avatars/')) {
+        const safeName = path.basename(user.profilePicUrl);
+        const filePath = path.resolve(resolvedAvatarDir, safeName);
+        if (filePath.startsWith(resolvedAvatarDir + path.sep) && fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      }
       user.profilePicUrl = null;
       await user.save();
     }
@@ -67,7 +116,10 @@ async function removeProfilePic(req, res) {
 
 async function updateBio(req, res) {
   try {
-    const bio = (req.body.bio ?? '').slice(0, 200);
+    if (typeof req.body.bio !== 'string') {
+      return res.status(400).json({ error: 'Bio must be a string' });
+    }
+    const bio = stripHtml(req.body.bio).trim().slice(0, 200);
     await User.findByIdAndUpdate(req.user.id, { bio });
     return res.status(200).json({ bio });
   } catch (error) {

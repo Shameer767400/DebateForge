@@ -23,9 +23,19 @@ async function getAllTopics(req, res) {
   }
 }
 
+const mongoose = require('mongoose');
+const { stripHtml } = require('../utils/sanitize');
+
+const VALID_CATEGORIES = new Set([
+  'technology', 'society', 'politics', 'education', 'environment', 'economy', 'placement', 'mun',
+]);
+
 async function voteOnTopic(req, res) {
   try {
     const topicId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(topicId)) {
+      return res.status(400).json({ error: 'Invalid topic ID' });
+    }
     const key = `vote:${req.user.id}:${topicId}`;
 
     let voted = false;
@@ -93,14 +103,22 @@ async function proposeTopic(req, res) {
   try {
     const { title, category } = req.body;
 
-    if (!title || title.length < 10 || title.length > 200) {
+    if (typeof title !== 'string') {
+      return res.status(400).json({ error: 'Title must be a string' });
+    }
+    const cleanTitle = stripHtml(title).trim();
+    if (cleanTitle.length < 10 || cleanTitle.length > 200) {
       return res
         .status(400)
         .json({ error: 'Title must be between 10 and 200 characters' });
     }
 
+    if (typeof category !== 'string' || !VALID_CATEGORIES.has(category)) {
+      return res.status(400).json({ error: 'Invalid topic category' });
+    }
+
     const topic = new Topic({
-      title,
+      title: cleanTitle,
       category,
       difficulty: 'medium',
       isActive: false,

@@ -1,12 +1,13 @@
 import json
 import os
+import re
 import time
 from collections import Counter
 from typing import Any, Dict, List
 
 import numpy as np
-from fastapi import APIRouter
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 from models.store import model_store
 
@@ -28,13 +29,13 @@ router = APIRouter(tags=["memory"])
 
 
 class StoreRequest(BaseModel):
-    user_id: str
-    argument_text: str
+    user_id: str = Field(..., min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    argument_text: str = Field(..., max_length=10000)
     scores: Dict[str, Any]
-    fallacy_type: str = "no_fallacy"
-    topic: str
-    debate_id: str
-    turn_number: int = 1
+    fallacy_type: str = Field(default="no_fallacy", max_length=64)
+    topic: str = Field(..., max_length=300)
+    debate_id: str = Field(..., min_length=1, max_length=128)
+    turn_number: int = Field(default=1, ge=1, le=200)
 
 
 class WeaknessResponse(BaseModel):
@@ -56,8 +57,26 @@ class CoachingPlanResponse(BaseModel):
 #    FAISS LOCAL STORAGE
 # ═══════════════════════════════════════
 
-FAISS_DIR = os.path.join(os.path.dirname(__file__), "..", "faiss_data")
+FAISS_DIR = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "faiss_data"))
 os.makedirs(FAISS_DIR, exist_ok=True)
+VALID_USER_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def validate_user_id(user_id: str) -> str:
+    """Validate user_id format to prevent path traversal or filter abuse."""
+    if not isinstance(user_id, str) or not VALID_USER_ID_RE.match(user_id):
+        raise HTTPException(status_code=400, detail="Invalid user_id format")
+    return user_id
+
+
+def _safe_faiss_paths(user_id: str):
+    clean_id = validate_user_id(user_id)
+    index_path = os.path.realpath(os.path.join(FAISS_DIR, f"{clean_id}.index"))
+    meta_path = os.path.realpath(os.path.join(FAISS_DIR, f"{clean_id}.json"))
+    prefix = FAISS_DIR + os.sep
+    if not index_path.startswith(prefix) or not meta_path.startswith(prefix):
+        raise HTTPException(status_code=400, detail="Invalid user_id path")
+    return index_path, meta_path
 
 DIMENSION = 128  # TF-IDF SVD reduced dimension (replaces 384 from MiniLM)
 
@@ -89,8 +108,7 @@ def _tfidf_encode(text: str) -> "np.ndarray":
 
 def get_user_index(user_id: str):
     """Load or create FAISS index for a user."""
-    index_path = os.path.join(FAISS_DIR, f"{user_id}.index")
-    meta_path = os.path.join(FAISS_DIR, f"{user_id}.json")
+    index_path, meta_path = _safe_faiss_paths(user_id)
 
     if os.path.exists(index_path) and faiss is not None:
         index = faiss.read_index(index_path)
@@ -110,8 +128,7 @@ def save_user_index(user_id: str, index, metadata: list):
     """Save FAISS index and metadata to disk."""
     if faiss is None or index is None:
         return
-    index_path = os.path.join(FAISS_DIR, f"{user_id}.index")
-    meta_path = os.path.join(FAISS_DIR, f"{user_id}.json")
+    index_path, meta_path = _safe_faiss_paths(user_id)
     faiss.write_index(index, index_path)
     with open(meta_path, "w") as f:
         json.dump(metadata, f)
@@ -192,9 +209,11 @@ async def _store_faiss(payload: StoreRequest):
         save_user_index(payload.user_id, index, metadata)
         return {"stored": True}
 
+    except HTTPException:
+        raise
     except Exception as exc:
         print(f"[memory] Failed to store in FAISS: {exc}")
-        return {"stored": False, "error": str(exc)}
+        return {"stored": False, "error": "Failed to store argument memory"}
 
 
 async def _store_pinecone(payload: StoreRequest):
@@ -246,6 +265,7 @@ async def _store_pinecone(payload: StoreRequest):
 
 @router.get("/weaknesses/{user_id}", response_model=WeaknessResponse)
 async def get_weaknesses(user_id: str) -> WeaknessResponse:
+    validate_user_id(user_id)
     if USE_LOCAL_MEMORY:
         return await _weaknesses_faiss(user_id)
     else:
@@ -424,6 +444,7 @@ async def _weaknesses_pinecone(user_id: str) -> WeaknessResponse:
 
 @router.delete("/clear/{user_id}")
 async def clear_memory(user_id: str):
+    validate_user_id(user_id)
     if USE_LOCAL_MEMORY:
         return await _clear_faiss(user_id)
     else:
@@ -433,15 +454,17 @@ async def clear_memory(user_id: str):
 async def _clear_faiss(user_id: str):
     """Clear FAISS data for a user."""
     try:
-        index_path = os.path.join(FAISS_DIR, f"{user_id}.index")
-        meta_path = os.path.join(FAISS_DIR, f"{user_id}.json")
+        index_path, meta_path = _safe_faiss_paths(user_id)
         if os.path.exists(index_path):
             os.remove(index_path)
         if os.path.exists(meta_path):
             os.remove(meta_path)
         return {"deleted": True}
+    except HTTPException:
+        raise
     except Exception as exc:
-        return {"deleted": False, "error": str(exc)}
+        print(f"[memory] Failed to clear user memory in FAISS: {exc}")
+        return {"deleted": False, "error": "Failed to clear user memory"}
 
 
 async def _clear_pinecone(user_id: str):
@@ -482,6 +505,7 @@ async def get_coaching_plan(user_id: str) -> CoachingPlanResponse:
     2. Determine which debate phase they're weakest at
     3. Generate a scenario prompt for the LLM to drill them
     """
+    validate_user_id(user_id)
     try:
         _, metadata = get_user_index(user_id)
 

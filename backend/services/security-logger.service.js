@@ -45,6 +45,36 @@ const COLORS = {
   RESET: '\x1b[0m',
 };
 
+const SENSITIVE_KEY_PATTERN = /^(password|pass|passwordHash|newPassword|currentPassword|token|refreshToken|accessToken|jwt|secret|jwtSecret|webhookSecret|keySecret|otp|verificationOTP|demoOTP|authorization|cookie|set-cookie|apiKey|api_key|x-ml-api-key|x-cf-secret|razorpay_signature|razorpaySignature)$/i;
+
+/**
+ * Recursively redact secrets, tokens, OTPs, and passwords from log metadata.
+ */
+function redactSensitive(value, depth = 0) {
+  if (depth > 6 || value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    if (/^Bearer\s+[A-Za-z0-9\-._~+/]+=*$/i.test(value)) return 'Bearer [REDACTED]';
+    if (/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)) return '[REDACTED_JWT]';
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 50).map((item) => redactSensitive(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    if (value instanceof Error) return value.message;
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_KEY_PATTERN.test(k)) {
+        out[k] = '[REDACTED]';
+      } else {
+        out[k] = redactSensitive(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 /**
  * Core log function — writes to both console and file.
  * Accepts either:
@@ -72,16 +102,32 @@ function log(level, category, message, meta = {}) {
     resolvedMeta = rest;
   }
 
+  const safeMeta = redactSensitive(resolvedMeta) || {};
   const entry = {
     timestamp: new Date().toISOString(),
     level: resolvedLevel,
     category: resolvedCategory,
     message: resolvedMessage,
-    ...resolvedMeta,
+    ...safeMeta,
   };
 
   // Write structured JSON to log file
   securityLogStream.write(JSON.stringify(entry) + '\n');
+
+  // Optional webhook alerting for high-severity events
+  if (
+    process.env.SECURITY_ALERT_WEBHOOK_URL &&
+    (resolvedLevel === LEVELS.ALERT || resolvedLevel === LEVELS.CRITICAL)
+  ) {
+    try {
+      const axios = require('axios');
+      axios
+        .post(process.env.SECURITY_ALERT_WEBHOOK_URL, entry, { timeout: 3000 })
+        .catch(() => {});
+    } catch {
+      /* non-blocking */
+    }
+  }
 
   // Console output
   if (IS_PROD) {
@@ -93,7 +139,7 @@ function log(level, category, message, meta = {}) {
     // eslint-disable-next-line no-console
     console.log(
       `${color}[SECURITY:${resolvedLevel}]${COLORS.RESET} [${resolvedCategory}] ${resolvedMessage}`,
-      Object.keys(resolvedMeta).length > 0 ? resolvedMeta : ''
+      Object.keys(safeMeta).length > 0 ? safeMeta : ''
     );
   }
 }
@@ -253,6 +299,7 @@ module.exports = {
   log,
   LEVELS,
   getClientIP,
+  redactSensitive,
   // Generic methods (used by websocket, AI services)
   error,
   warn,

@@ -9,6 +9,7 @@ const secLogger = require('../services/security-logger.service');
 const timeSeries = require('../services/timeSeries.service');
 const { getAIStatus } = require('../services/aiOrchestrator.service');
 const redisClient = require('../config/redis');
+const { escapeRegex, stripHtml } = require('../utils/sanitize');
 
 /* ─────────────────────────────────────────────────────────────
    HELPERS
@@ -17,12 +18,18 @@ const redisClient = require('../config/redis');
 /** Fields to exclude from every user query to protect credentials. */
 const SENSITIVE_USER_FIELDS =
   '-passwordHash -passwordResetToken -passwordResetExpires ' +
-  '-emailVerificationOTP -emailVerificationOTPExpires -loginAttempts -lockUntil';
+  '-emailVerificationOTP -emailVerificationOTPExpires -loginAttempts -lockUntil -tokenVersion';
 
-/** Valid enum values for Topic */
-const TOPIC_CATEGORIES = ['technology', 'society', 'politics', 'education', 'environment', 'economy'];
+/** Valid enum values */
+const TOPIC_CATEGORIES = ['technology', 'society', 'politics', 'education', 'environment', 'economy', 'placement', 'mun'];
 const TOPIC_DIFFICULTIES = ['easy', 'medium', 'hard'];
 const VALID_ROLES = ['admin', 'editor', 'viewer', 'user'];
+const VALID_PLANS = ['free', 'pro', 'institution', 'enterprise'];
+const USER_SORT_FIELDS = new Set(['createdAt', 'eloRating', 'totalDebates', 'wins', 'username', 'lastActive']);
+const DEBATE_SORT_FIELDS = new Set(['startedAt', 'endedAt', 'userFinalScore', 'totalRounds']);
+const DEBATE_FORMATS = new Set(['freeform', 'oxford', 'lincoln_douglas', 'parliamentary', 'group_discussion']);
+const DEBATE_DIFFICULTIES = new Set(['beginner', 'intermediate', 'expert', 'devils_advocate']);
+const DEBATE_WINNERS = new Set(['user', 'ai', 'draw']);
 
 /** Returns a Date object `days` ago from now. */
 function daysAgo(days) {
@@ -232,17 +239,23 @@ async function getUsers(req, res) {
 
     const filter = {};
 
-    if (req.query.search) {
-      const regex = new RegExp(req.query.search, 'i');
+    if (typeof req.query.search === 'string' && req.query.search.trim()) {
+      const regex = new RegExp(escapeRegex(req.query.search.trim().slice(0, 100)), 'i');
       filter.$or = [{ username: regex }, { email: regex }];
     }
-    if (req.query.role) filter.role = req.query.role;
-    if (req.query.plan) filter['subscription.plan'] = req.query.plan;
-    if (req.query.verified !== undefined) {
+    if (typeof req.query.role === 'string' && VALID_ROLES.includes(req.query.role)) {
+      filter.role = req.query.role;
+    }
+    if (typeof req.query.plan === 'string' && VALID_PLANS.includes(req.query.plan)) {
+      filter['subscription.plan'] = req.query.plan;
+    }
+    if (req.query.verified === 'true' || req.query.verified === 'false') {
       filter.emailVerified = req.query.verified === 'true';
     }
 
-    const sortField = req.query.sort || 'createdAt';
+    const sortField = typeof req.query.sort === 'string' && USER_SORT_FIELDS.has(req.query.sort)
+      ? req.query.sort
+      : 'createdAt';
     const sortOrder = req.query.order === 'asc' ? 1 : -1;
     const sort = { [sortField]: sortOrder };
 
@@ -272,6 +285,9 @@ async function getUsers(req, res) {
  */
 async function getUserById(req, res) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid user ID' });
+    }
     const user = await User.findById(req.params.id).select(SENSITIVE_USER_FIELDS);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
@@ -307,9 +323,12 @@ async function getUserById(req, res) {
  */
 async function updateUserRole(req, res) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid user ID' });
+    }
     const { role } = req.body;
 
-    if (!VALID_ROLES.includes(role)) {
+    if (typeof role !== 'string' || !VALID_ROLES.includes(role)) {
       return res.status(400).json({ error: `Role must be one of: ${VALID_ROLES.join(', ')}` });
     }
 
@@ -318,7 +337,7 @@ async function updateUserRole(req, res) {
       return res.status(403).json({ error: 'You cannot change your own role' });
     }
 
-    const targetUser = await User.findById(req.params.id).select('role username email');
+    const targetUser = await User.findById(req.params.id).select('role username email tokenVersion');
     if (!targetUser) return res.status(404).json({ error: 'User not found' });
 
     // If downgrading an admin, make sure at least one admin remains
@@ -331,6 +350,9 @@ async function updateUserRole(req, res) {
 
     const prevRole = targetUser.role;
     targetUser.role = role;
+    if (prevRole !== role) {
+      targetUser.tokenVersion = (targetUser.tokenVersion || 0) + 1;
+    }
     await targetUser.save();
 
     // Audit log
@@ -372,12 +394,22 @@ async function getDebates(req, res) {
     const skip = (page - 1) * limit;
 
     const filter = {};
-    if (req.query.search) filter.topicSnapshot = new RegExp(req.query.search, 'i');
-    if (req.query.format) filter.format = req.query.format;
-    if (req.query.difficulty) filter.difficulty = req.query.difficulty;
-    if (req.query.winner) filter.winner = req.query.winner;
+    if (typeof req.query.search === 'string' && req.query.search.trim()) {
+      filter.topicSnapshot = new RegExp(escapeRegex(req.query.search.trim().slice(0, 100)), 'i');
+    }
+    if (typeof req.query.format === 'string' && DEBATE_FORMATS.has(req.query.format)) {
+      filter.format = req.query.format;
+    }
+    if (typeof req.query.difficulty === 'string' && DEBATE_DIFFICULTIES.has(req.query.difficulty)) {
+      filter.difficulty = req.query.difficulty;
+    }
+    if (typeof req.query.winner === 'string' && DEBATE_WINNERS.has(req.query.winner)) {
+      filter.winner = req.query.winner;
+    }
 
-    const sortField = req.query.sort || 'startedAt';
+    const sortField = typeof req.query.sort === 'string' && DEBATE_SORT_FIELDS.has(req.query.sort)
+      ? req.query.sort
+      : 'startedAt';
     const sortOrder = req.query.order === 'asc' ? 1 : -1;
 
     const [debates, total] = await Promise.all([
@@ -555,6 +587,9 @@ async function getDebateAnalytics(req, res) {
  */
 async function getDebateById(req, res) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid debate ID' });
+    }
     const debate = await Debate.findById(req.params.id).populate('userId', 'username email');
     if (!debate) return res.status(404).json({ error: 'Debate not found' });
     return res.status(200).json({ debate });
@@ -575,9 +610,15 @@ async function getDebateById(req, res) {
 async function getTopics(req, res) {
   try {
     const filter = {};
-    if (req.query.category) filter.category = req.query.category;
-    if (req.query.difficulty) filter.difficulty = req.query.difficulty;
-    if (req.query.isActive !== undefined) filter.isActive = req.query.isActive === 'true';
+    if (typeof req.query.category === 'string' && TOPIC_CATEGORIES.includes(req.query.category)) {
+      filter.category = req.query.category;
+    }
+    if (typeof req.query.difficulty === 'string' && TOPIC_DIFFICULTIES.includes(req.query.difficulty)) {
+      filter.difficulty = req.query.difficulty;
+    }
+    if (req.query.isActive === 'true' || req.query.isActive === 'false') {
+      filter.isActive = req.query.isActive === 'true';
+    }
 
     const topics = await Topic.find(filter)
       .sort({ debateCount: -1 })
@@ -598,8 +639,12 @@ async function createTopic(req, res) {
   try {
     const { title, category, difficulty } = req.body;
 
-    if (!title || !category || !difficulty) {
+    if (typeof title !== 'string' || typeof category !== 'string' || typeof difficulty !== 'string') {
       return res.status(400).json({ error: 'title, category and difficulty are required' });
+    }
+    const cleanTitle = stripHtml(title).trim();
+    if (cleanTitle.length < 10 || cleanTitle.length > 200) {
+      return res.status(400).json({ error: 'title must be between 10 and 200 characters' });
     }
     if (!TOPIC_CATEGORIES.includes(category)) {
       return res.status(400).json({ error: `category must be one of: ${TOPIC_CATEGORIES.join(', ')}` });
@@ -608,7 +653,7 @@ async function createTopic(req, res) {
       return res.status(400).json({ error: `difficulty must be one of: ${TOPIC_DIFFICULTIES.join(', ')}` });
     }
 
-    const topic = await Topic.create({ title, category, difficulty, createdBy: req.user.id });
+    const topic = await Topic.create({ title: cleanTitle, category, difficulty, createdBy: req.user.id });
     return res.status(201).json({ topic });
   } catch (err) {
     console.error('[admin] createTopic error:', err);
@@ -622,20 +667,32 @@ async function createTopic(req, res) {
  */
 async function updateTopic(req, res) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid topic ID' });
+    }
     const { title, category, difficulty } = req.body;
     const updates = {};
 
-    if (title !== undefined) updates.title = title;
+    if (title !== undefined) {
+      if (typeof title !== 'string') {
+        return res.status(400).json({ error: 'title must be a string' });
+      }
+      const cleanTitle = stripHtml(title).trim();
+      if (cleanTitle.length < 10 || cleanTitle.length > 200) {
+        return res.status(400).json({ error: 'title must be between 10 and 200 characters' });
+      }
+      updates.title = cleanTitle;
+    }
 
     if (category !== undefined) {
-      if (!TOPIC_CATEGORIES.includes(category)) {
+      if (typeof category !== 'string' || !TOPIC_CATEGORIES.includes(category)) {
         return res.status(400).json({ error: `category must be one of: ${TOPIC_CATEGORIES.join(', ')}` });
       }
       updates.category = category;
     }
 
     if (difficulty !== undefined) {
-      if (!TOPIC_DIFFICULTIES.includes(difficulty)) {
+      if (typeof difficulty !== 'string' || !TOPIC_DIFFICULTIES.includes(difficulty)) {
         return res.status(400).json({ error: `difficulty must be one of: ${TOPIC_DIFFICULTIES.join(', ')}` });
       }
       updates.difficulty = difficulty;
@@ -657,6 +714,9 @@ async function updateTopic(req, res) {
  */
 async function toggleTopic(req, res) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid topic ID' });
+    }
     const topic = await Topic.findById(req.params.id);
     if (!topic) return res.status(404).json({ error: 'Topic not found' });
 
@@ -676,11 +736,31 @@ async function toggleTopic(req, res) {
 
 const SECURITY_LOG_PATH = path.join(__dirname, '..', 'logs', 'security.log');
 
-/** Read and parse all log lines from the security log file. Returns array (newest-first). */
+const MAX_LOG_READ_BYTES = 2 * 1024 * 1024; // Read at most the last 2 MB
+
+/** Read and parse recent log lines from the security log file. Returns array (newest-first). */
 function readSecurityLogLines() {
   if (!fs.existsSync(SECURITY_LOG_PATH)) return [];
 
-  const content = fs.readFileSync(SECURITY_LOG_PATH, 'utf8');
+  const stat = fs.statSync(SECURITY_LOG_PATH);
+  const totalSize = stat.size;
+  if (totalSize === 0) return [];
+
+  const readSize = Math.min(totalSize, MAX_LOG_READ_BYTES);
+  const startOffset = totalSize - readSize;
+  const buffer = Buffer.alloc(readSize);
+  const fd = fs.openSync(SECURITY_LOG_PATH, 'r');
+  try {
+    fs.readSync(fd, buffer, 0, readSize, startOffset);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  let content = buffer.toString('utf8');
+  if (startOffset > 0) {
+    const firstNewline = content.indexOf('\n');
+    content = firstNewline >= 0 ? content.slice(firstNewline + 1) : '';
+  }
   const lines = content.split('\n').filter(Boolean);
 
   const parsed = [];
@@ -724,10 +804,14 @@ async function getSecurityLogs(req, res) {
     let logs = readSecurityLogLines();
 
     // Filter
-    if (req.query.level) logs = logs.filter(l => l.level === req.query.level);
-    if (req.query.category) logs = logs.filter(l => l.category === req.query.category);
-    if (req.query.search) {
-      const q = req.query.search.toLowerCase();
+    if (typeof req.query.level === 'string' && req.query.level) {
+      logs = logs.filter(l => l.level === req.query.level);
+    }
+    if (typeof req.query.category === 'string' && req.query.category) {
+      logs = logs.filter(l => l.category === req.query.category);
+    }
+    if (typeof req.query.search === 'string' && req.query.search.trim()) {
+      const q = req.query.search.slice(0, 100).toLowerCase();
       logs = logs.filter(l => l.message && l.message.toLowerCase().includes(q));
     }
 
