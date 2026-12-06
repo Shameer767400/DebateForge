@@ -110,6 +110,7 @@ html[data-theme="light"] .df-contact-popover {
 
 html[data-theme="light"] .lp-how-card:hover,
 html[data-theme="light"] .lp-feature-card:hover,
+html[data-theme="light"] .lp-testimonial-card:hover,
 html[data-theme="light"] .pricing-card:hover,
 html[data-theme="light"] .topic-card:hover,
 html[data-theme="light"] .history-item:hover {
@@ -266,6 +267,7 @@ html[data-theme="light"] .lp-testimonials-badge {
   background: rgba(5, 150, 105, 0.08);
   border-color: rgba(5, 150, 105, 0.25);
   color: #047857;
+  box-shadow: none;
 }
 
 html[data-theme="light"] .lp-section-label,
@@ -280,6 +282,7 @@ html[data-theme="light"] .retro-back-link {
 }
 
 html[data-theme="light"] .lp-section--dark,
+html[data-theme="light"] .lp-section--testimonials,
 html[data-theme="light"] .lp-stats-strip {
   background: #edf2f7;
   border-color: rgba(15, 23, 42, 0.08);

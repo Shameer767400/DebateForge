@@ -596,10 +596,11 @@ html, body {
 /* ── Testimonials & Community Feedback ── */
 .lp-section--testimonials {
   position: relative;
+  max-width: 100%;
   background: radial-gradient(ellipse at 50% 20%, rgba(0, 255, 135, 0.08) 0%, rgba(0, 170, 255, 0.04) 50%, transparent 80%), rgba(3, 4, 10, 0.6);
   border-top: 1px solid rgba(0, 255, 135, 0.15);
   border-bottom: 1px solid rgba(0, 255, 135, 0.15);
-  padding: 120px 48px;
+  padding: 120px max(48px, calc((100% - 1200px) / 2));
 }
 
 .lp-testimonials-badge {
@@ -1032,7 +1033,8 @@ html, body {
   .lp-hero { padding: 32px 12px 32px; }
   .lp-hero-title { font-size: 2rem; }
   .lp-hero-sub { font-size: 0.88rem; }
-  .lp-section { padding: 40px 12px; }
+  .lp-section,
+  .lp-section--testimonials { padding: 40px 12px; }
   .lp-stat-item { min-width: 100%; }
   .lp-orb-wrap { width: 180px; height: 180px; }
   .lp-orb-core { width: 70px; height: 70px; }

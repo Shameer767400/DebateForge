@@ -554,7 +554,7 @@
 
 @media (max-width: 768px) {
   .lb-page {
-    padding-bottom: 80px !important; /* spacing for bottom nav */
+    padding-bottom: 168px !important; /* clear bottom nav + floating dock */
   }
 }
 

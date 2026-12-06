@@ -561,3 +561,24 @@ button.df-contact-row:hover {
     display: none;
   }
 }
+
+@media (max-width: 480px) {
+  .df-floating-dock {
+    right: 10px;
+    bottom: 76px;
+    gap: 6px;
+  }
+
+  .df-back-to-top {
+    width: 36px;
+    height: 36px;
+    font-size: 0.88rem;
+  }
+
+  .df-contact-fab {
+    height: 36px;
+    padding: 0 11px;
+    font-size: 0.7rem;
+    gap: 5px;
+  }
+}
