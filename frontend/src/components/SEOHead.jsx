@@ -30,6 +30,7 @@ export default function SEOHead({ title, description, path = '/', noindex = fals
     setMeta('property', 'og:title', fullTitle);
     setMeta('property', 'og:description', desc);
     setMeta('property', 'og:url', canonicalUrl);
+    setMeta('name', 'twitter:url', canonicalUrl);
     setMeta('name', 'twitter:title', fullTitle);
     setMeta('name', 'twitter:description', desc);
 

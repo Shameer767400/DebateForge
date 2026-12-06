@@ -151,6 +151,11 @@ function buildRouteHtml(baseHtml, routeConfig) {
     'meta[property="og:description"]'
   );
   replaceRequired(
+    /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/,
+    `<meta name="twitter:url" content="${canonicalUrl}" />`,
+    'meta[name="twitter:url"]'
+  );
+  replaceRequired(
     /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/,
     `<meta name="twitter:title" content="${safeTitleAttr}" />`,
     'meta[name="twitter:title"]'
