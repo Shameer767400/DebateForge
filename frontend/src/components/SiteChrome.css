@@ -230,7 +230,9 @@
 }
 
 .df-contact-popover {
-  width: min(310px, calc(100vw - 32px));
+  width: min(310px, calc(100vw - 24px));
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
   background: var(--bg-card, #12121a);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
   border-radius: 14px;
@@ -238,6 +240,11 @@
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
   color: var(--text-primary);
   font-family: var(--font-ui, sans-serif);
+}
+
+.df-contact-email-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .df-contact-popover-header {
@@ -272,20 +279,143 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
   padding: 9px 11px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  font-family: inherit;
   font-size: 0.78rem;
   color: var(--text-primary);
+  text-align: left;
   text-decoration: none;
+  box-sizing: border-box;
   transition: border-color 0.2s, background 0.2s;
+}
+
+a.df-contact-row,
+button.df-contact-row {
+  cursor: pointer;
 }
 
 a.df-contact-row:hover,
 button.df-contact-row:hover {
   border-color: var(--accent-user, #00ff87);
   background: rgba(0, 255, 135, 0.06);
+}
+
+.df-contact-modal {
+  width: min(460px, 100%);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  background: var(--bg-card, #12121a);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  color: var(--text-primary);
+  font-family: var(--font-ui, sans-serif);
+}
+
+.df-contact-modal-sub {
+  margin: 0 0 14px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.df-contact-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.df-contact-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.df-contact-input,
+.df-contact-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.84rem;
+  outline: none;
+}
+
+.df-contact-input option {
+  background: #12121a;
+  color: #f1f5f9;
+}
+
+.df-contact-input:focus,
+.df-contact-textarea:focus {
+  border-color: var(--accent-blue, #00aaff);
+}
+
+.df-contact-textarea {
+  resize: vertical;
+  min-height: 92px;
+}
+
+.df-contact-submit {
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #00ff87, #00aaff);
+  color: #041016;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.df-contact-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.df-contact-direct-bar {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.df-contact-direct-email {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.df-contact-direct-email strong {
+  color: var(--text-primary);
+}
+
+.df-contact-direct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.df-mailto-link {
+  text-decoration: none;
 }
 
 /* ── 2. Cookie Consent Banner ── */

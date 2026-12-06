@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { useToast } from '../context/ToastContext';
@@ -69,10 +69,17 @@ function ReviewCard({ review }) {
 
 export default function FeedbackPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, isAuthenticated, loading: authLoading } = useAuth();
   const api = useApi();
+  const apiRef = useRef(api);
+  apiRef.current = api;
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get('tab') === 'bug' ? 'bug' : 'review';
+  });
   const [myFeedback, setMyFeedback] = useState(null);
   const [isEligible, setIsEligible] = useState(true);
   const [publicReviews, setPublicReviews] = useState([]);
@@ -85,24 +92,43 @@ export default function FeedbackPage() {
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
 
-  // Form state
+  // Form state (Community Review)
   const [rating, setRating] = useState(0);
   const [reviewText, setReviewText] = useState('');
   const [category, setCategory] = useState('review');
   const [isPublic, setIsPublic] = useState(false);
 
+  // Form state (Bug Report / Support — works even before debating or signed out)
+  const [bugEmail, setBugEmail] = useState('');
+  const [bugSubject, setBugSubject] = useState('');
+  const [bugMessage, setBugMessage] = useState('');
+  const [bugSubmitting, setBugSubmitting] = useState(false);
+  const [bugError, setBugError] = useState('');
+  const [bugSuccess, setBugSuccess] = useState('');
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') === 'bug') setActiveTab('bug');
+  }, [location.search]);
+
+  useEffect(() => {
+    if (user?.email && !bugEmail) {
+      setBugEmail(user.email);
+    }
+  }, [user, bugEmail]);
+
   const loadData = useCallback(async () => {
     try {
       const [publicRes, statsRes] = await Promise.allSettled([
-        api.get('/api/feedback/public?limit=20'),
-        api.get('/api/feedback/stats'),
+        apiRef.current.get('/api/feedback/public?limit=20'),
+        apiRef.current.get('/api/feedback/stats'),
       ]);
       if (publicRes.status === 'fulfilled') setPublicReviews(publicRes.value.data?.feedback || []);
       if (statsRes.status === 'fulfilled') setStats(statsRes.value.data);
 
       if (isAuthenticated) {
         try {
-          const meRes = await api.get('/api/feedback/me');
+          const meRes = await apiRef.current.get('/api/feedback/me');
           if (meRes.data?.feedback) {
             setMyFeedback(meRes.data.feedback);
           }
@@ -118,7 +144,7 @@ export default function FeedbackPage() {
     } finally {
       setLoading(false);
     }
-  }, [api, isAuthenticated]);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     // Wait for auth to finish loading before fetching data
@@ -191,6 +217,45 @@ export default function FeedbackPage() {
     }
   };
 
+  const handleBugSubmit = async (e) => {
+    e.preventDefault();
+    setBugError('');
+    setBugSuccess('');
+    const resolvedEmail = bugEmail.trim() || user?.email || '';
+    if (!resolvedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resolvedEmail)) {
+      setBugError('Please provide a valid email address so we can follow up.');
+      toast.error('Please enter a valid email address');
+      return;
+    }
+    if (bugMessage.trim().length < 10) {
+      setBugError('Please describe the issue in at least 10 characters.');
+      toast.error('Please describe the issue in at least 10 characters');
+      return;
+    }
+
+    setBugSubmitting(true);
+    try {
+      const res = await api.post('/api/support', {
+        name: user?.username || '',
+        email: resolvedEmail,
+        topic: 'bug_report',
+        subject: bugSubject.trim() || 'Bug Report from Feedback Page',
+        message: bugMessage.trim(),
+        pageUrl: '/feedback',
+      });
+      setBugSuccess(res.data?.message || 'Bug report submitted. Thank you!');
+      setBugSubject('');
+      setBugMessage('');
+      toast.success('Bug report submitted!');
+    } catch (err) {
+      const msg = err.response?.data?.error || 'Failed to send bug report. Please try again.';
+      setBugError(msg);
+      toast.error(msg);
+    } finally {
+      setBugSubmitting(false);
+    }
+  };
+
   const avgStars = stats?.averageRating ? '★'.repeat(Math.round(stats.averageRating)) + '☆'.repeat(5 - Math.round(stats.averageRating)) : '☆☆☆☆☆';
 
   return (
@@ -233,16 +298,93 @@ export default function FeedbackPage() {
       )}
 
       <div className="fb-content">
-        {/* Submission / Own Review */}
+        {/* Submission / Own Review / Bug Report */}
         <div className="fb-form-card">
-          {authLoading ? (
+          <div className="fb-mode-tabs" role="tablist" aria-label="Feedback or bug report mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'review'}
+              className={`fb-mode-tab ${activeTab === 'review' ? 'fb-mode-tab--active' : ''}`}
+              onClick={() => setActiveTab('review')}
+            >
+              ⭐ Community Review
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'bug'}
+              className={`fb-mode-tab ${activeTab === 'bug' ? 'fb-mode-tab--active' : ''}`}
+              onClick={() => setActiveTab('bug')}
+              data-testid="feedback-bug-tab"
+            >
+              🐛 Bug Report / Support
+            </button>
+          </div>
+
+          {activeTab === 'bug' ? (
+            <>
+              <h2 className="fb-form-title">Report a Bug or Request Support</h2>
+              <p className="fb-bug-sub">
+                Works anytime — even before your first debate or when signed out.
+              </p>
+              {bugError && (
+                <div className="df-form-alert df-form-alert--error" role="alert">
+                  {bugError}
+                </div>
+              )}
+              {bugSuccess && (
+                <div className="df-form-alert df-form-alert--success" role="status">
+                  {bugSuccess}
+                </div>
+              )}
+              <form onSubmit={handleBugSubmit}>
+                <input
+                  type="email"
+                  className="fb-input"
+                  placeholder="Your email for reply (e.g. you@example.com)"
+                  value={bugEmail}
+                  onChange={(e) => setBugEmail(e.target.value)}
+                  maxLength={200}
+                  required
+                />
+                <input
+                  type="text"
+                  className="fb-input"
+                  placeholder="Short summary (e.g. Issue starting bilingual debate)"
+                  value={bugSubject}
+                  onChange={(e) => setBugSubject(e.target.value.slice(0, 200))}
+                  maxLength={200}
+                />
+                <textarea
+                  className="fb-textarea"
+                  placeholder="Describe the bug or support issue (what happened vs what you expected)..."
+                  value={bugMessage}
+                  onChange={(e) => setBugMessage(e.target.value.slice(0, 2000))}
+                  maxLength={2000}
+                  required
+                />
+                <div className="fb-char-count">{bugMessage.length}/2000</div>
+                <button className="fb-submit" type="submit" disabled={bugSubmitting} data-testid="bug-report-submit">
+                  {bugSubmitting ? 'Sending...' : 'Send Bug Report →'}
+                </button>
+              </form>
+            </>
+          ) : authLoading ? (
             <div className="fb-signin-prompt">
               <p>Loading...</p>
             </div>
           ) : !isAuthenticated ? (
             <div className="fb-signin-prompt">
               <p>
-                <Link to="/login" className="fb-signin-link">Sign in</Link> to share your feedback
+                <Link to="/login" className="fb-signin-link">Sign in</Link> to share a community review, or{' '}
+                <button
+                  type="button"
+                  className="fb-bug-link-btn"
+                  onClick={() => setActiveTab('bug')}
+                >
+                  report a bug without signing in →
+                </button>
               </p>
             </div>
           ) : !isEligible && !myFeedback ? (
@@ -259,6 +401,14 @@ export default function FeedbackPage() {
                 style={{ maxWidth: '280px', margin: '0 auto', display: 'block' }}
               >
                 Go to Debate Lobby →
+              </button>
+              <button
+                type="button"
+                className="fb-bug-link-btn"
+                onClick={() => setActiveTab('bug')}
+                style={{ marginTop: 14, display: 'inline-block' }}
+              >
+                Ran into a bug before debating? Report a bug instead →
               </button>
             </div>
           ) : myFeedback && !editing ? (

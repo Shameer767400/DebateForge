@@ -1,9 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import axios from 'axios';
 import { ThemeProvider } from '../context/ThemeContext';
 import ThemeToggle from '../components/ThemeToggle';
 import CopyButton from '../components/CopyButton';
@@ -183,5 +184,55 @@ describe('Site Chrome & UX Components', () => {
     expect(profilePage).not.toContain("color: 'rgba(255,255,255,0.5)'");
     expect(lobbyPage).not.toContain("style={{ color: '#00ff87'");
     expect(dashboardPage).not.toContain("style={{ color: '#00ff87'");
+  });
+
+  it('Help / Contact popover links all sections cleanly and submits support modal via /api/support', async () => {
+    const postSpy = vi.spyOn(axios, 'post').mockResolvedValue({
+      data: { message: 'Your message has been received. Our team will reply shortly.' },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <SiteChrome />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByTestId('floating-contact-btn'));
+    expect(screen.getByTestId('contact-feedback-link')).toHaveAttribute('href', '/feedback');
+    expect(screen.getByTestId('contact-institution-link')).toHaveAttribute('href', '/pricing#institution');
+
+    // Escape key dismisses popover
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('contact-popover')).not.toBeInTheDocument();
+
+    // Open popover and launch in-app Email Support dialog
+    fireEvent.click(screen.getByTestId('floating-contact-btn'));
+    fireEvent.click(screen.getByTestId('contact-email-support-btn'));
+    expect(screen.getByTestId('contact-support-modal')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('you@example.com'), {
+      target: { value: 'student@college.edu' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('How can we help you today?'), {
+      target: { value: 'Need help upgrading to a placement pass.' },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('contact-submit-btn'));
+    });
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/api/support'),
+        expect.objectContaining({
+          email: 'student@college.edu',
+          topic: 'support',
+          message: 'Need help upgrading to a placement pass.',
+        }),
+        expect.any(Object)
+      );
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(/received/i);
+    postSpy.mockRestore();
   });
 });

@@ -22,6 +22,7 @@ const pushRoutes    = require('./routes/push.routes');
 const statusRoutes  = require('./routes/status.routes');
 const billingRoutes = require('./routes/billing.routes');
 const feedbackRoutes = require('./routes/feedback.routes');
+const supportRoutes  = require('./routes/support.routes');
 const adminRoutes    = require('./routes/admin.routes');
 const swaggerSpec   = require('./config/swagger.config');
 
@@ -424,6 +425,7 @@ app.use('/api/billing', billingRoutes);
 app.use('/api/status', statusRoutes);
 
 app.use('/api/feedback', feedbackRoutes);
+app.use('/api/support', supportRoutes);
 app.use('/api/admin', adminRoutes);
 
 /* ═══════════════════════════════════════════

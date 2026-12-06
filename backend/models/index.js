@@ -3,6 +3,7 @@ const Topic = require('./Topic');
 const Debate = require('./Debate');
 const Feedback = require('./Feedback');
 const Payment = require('./Payment');
+const SupportMessage = require('./SupportMessage');
 
 module.exports = {
   User,
@@ -10,5 +11,6 @@ module.exports = {
   Debate,
   Feedback,
   Payment,
+  SupportMessage,
 };
 

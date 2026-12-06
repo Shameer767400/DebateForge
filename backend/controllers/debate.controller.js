@@ -70,10 +70,15 @@ async function startDebate(req, res) {
 
     let resolvedLanguage = 'en';
     if (language !== undefined && language !== null && language !== '') {
-      if (typeof language !== 'string' || !/^[a-z]{2}(?:-[a-z0-9]{2,4})?$/i.test(language.trim())) {
+      const trimmedLang = typeof language === 'string' ? language.trim() : '';
+      const isAutoAlias = /^(?:auto|detect|detected)$/i.test(trimmedLang);
+      const isIsoLang = /^[a-z]{2}(?:-[a-z0-9]{2,4})?$/i.test(trimmedLang);
+      if (!trimmedLang || (!isAutoAlias && !isIsoLang)) {
         return res.status(400).json({ error: 'Invalid language code' });
       }
-      resolvedLanguage = language.trim();
+      resolvedLanguage = isAutoAlias
+        ? 'auto'
+        : trimmedLang.replace(/^[a-z]{2}/i, (m) => m.toLowerCase());
     }
 
     let topicSnapshot;

@@ -101,6 +101,7 @@ html[data-theme="light"] .admin-modal,
 html[data-theme="light"] .df-cookie-banner,
 html[data-theme="light"] .df-search-modal,
 html[data-theme="light"] .df-confirm-modal,
+html[data-theme="light"] .df-contact-modal,
 html[data-theme="light"] .df-contact-popover {
   background: #ffffff !important;
   border: 1px solid rgba(15, 23, 42, 0.1) !important;
@@ -338,7 +339,10 @@ html[data-theme="light"] .demo-textarea,
 html[data-theme="light"] .auth-input,
 html[data-theme="light"] .char-display,
 html[data-theme="light"] .fb-select,
+html[data-theme="light"] .fb-input,
 html[data-theme="light"] .fb-textarea,
+html[data-theme="light"] .df-contact-input,
+html[data-theme="light"] .df-contact-textarea,
 html[data-theme="light"] .prof-bio-input,
 html[data-theme="light"] .custom-topic-input,
 html[data-theme="light"] .quick-join-input {
@@ -587,6 +591,37 @@ html[data-theme="light"] .df-contact-row {
   background: #f8fafc;
   border-color: rgba(15, 23, 42, 0.1);
   color: #0f172a;
+}
+
+html[data-theme="light"] .df-contact-input option {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+html[data-theme="light"] .fb-input::placeholder,
+html[data-theme="light"] .df-contact-input::placeholder,
+html[data-theme="light"] .df-contact-textarea::placeholder {
+  color: #64748b !important;
+}
+
+html[data-theme="light"] .df-contact-submit {
+  background: linear-gradient(135deg, #059669, #0284c7);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .fb-mode-tabs {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .fb-mode-tab {
+  color: #475569;
+}
+
+html[data-theme="light"] .fb-mode-tab--active {
+  background: #ffffff;
+  color: #047857;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
 html[data-theme="light"] .df-cookie-btn {

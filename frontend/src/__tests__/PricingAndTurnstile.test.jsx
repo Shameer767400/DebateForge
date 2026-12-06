@@ -275,4 +275,25 @@ describe('TurnstileWidget & PricingPage Payment Flows', () => {
     expect(mockToast.error).not.toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard?upgraded=true&plan=day_pass');
   });
+
+  it('exposes #institution anchor card and opens institutional contact modal on Talk to Sales', async () => {
+    mockApiGet.mockResolvedValue({ data: { isPaid: false, plan: 'free' } });
+    const contactListener = vi.fn();
+    window.addEventListener('df:open-contact', contactListener);
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/pricing#institution']}>
+        <PricingPage />
+      </MemoryRouter>
+    );
+
+    expect(container.querySelector('#institution')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockApiGet).toHaveBeenCalledWith('/api/billing/subscription');
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Talk to Sales/i }));
+    expect(contactListener).toHaveBeenCalled();
+    expect(contactListener.mock.calls[0][0].detail).toEqual({ topic: 'institution' });
+    window.removeEventListener('df:open-contact', contactListener);
+  });
 });

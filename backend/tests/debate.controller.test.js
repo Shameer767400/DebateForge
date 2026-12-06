@@ -110,6 +110,54 @@ describe('Debate Endpoints', () => {
       expect(res.statusCode).toBe(201);
       expect(res.body.difficulty).toBe('devils_advocate');
     });
+
+    it('should allow bilingual auto language code when starting a debate', async () => {
+      const res = await request(app)
+        .post('/api/debates/start')
+        .set('User-Agent', 'Mozilla/5.0 JestTest')
+        .set('Cookie', authCookie)
+        .send({
+          customTopic: 'Should college placement training be bilingual',
+          side: 'for',
+          difficulty: 'beginner',
+          language: 'auto',
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.language).toBe('auto');
+    });
+
+    it('should allow regional language code te when starting a debate', async () => {
+      const res = await request(app)
+        .post('/api/debates/start')
+        .set('User-Agent', 'Mozilla/5.0 JestTest')
+        .set('Cookie', authCookie)
+        .send({
+          customTopic: 'Remote work benefits vs drawbacks',
+          side: 'for',
+          difficulty: 'beginner',
+          language: 'te',
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.language).toBe('te');
+    });
+
+    it('should reject invalid language codes cleanly', async () => {
+      const res = await request(app)
+        .post('/api/debates/start')
+        .set('User-Agent', 'Mozilla/5.0 JestTest')
+        .set('Cookie', authCookie)
+        .send({
+          customTopic: 'Invalid language rejection test',
+          side: 'for',
+          difficulty: 'beginner',
+          language: 'english',
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toBe('Invalid language code');
+    });
   });
 
   /* ── GET /api/debates/history ── */

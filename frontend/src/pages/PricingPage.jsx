@@ -11,7 +11,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -267,6 +267,7 @@ function formatSubscriptionTitle(sub) {
 
 export default function PricingPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, refreshSession } = useAuth();
   const toast = useToast();
   const api = useApi();
@@ -309,6 +310,15 @@ export default function PricingPage() {
     return () => { active = false; };
   }, [user]);
 
+  useEffect(() => {
+    if (!location.hash || typeof document === 'undefined') return undefined;
+    const targetId = location.hash.slice(1);
+    const timer = setTimeout(() => {
+      document.getElementById(targetId)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [location.hash]);
+
   const handleOpenExternal = () => {
     if (typeof window === 'undefined') return;
     const currentUrl = window.location.href;
@@ -332,7 +342,7 @@ export default function PricingPage() {
     }
 
     if (plan.ctaAction === 'contact') {
-      window.open('mailto:sales@debateforge.tech?subject=Enterprise%20Inquiry%20—%20DebateForge', '_blank');
+      window.dispatchEvent(new CustomEvent('df:open-contact', { detail: { topic: 'institution' } }));
       return;
     }
 
@@ -660,6 +670,7 @@ export default function PricingPage() {
             return (
               <div
                 key={plan.id}
+                id={plan.id}
                 className={`pricing-card ${plan.badge ? 'pricing-card--featured' : ''}`}
                 style={{ '--plan-color': plan.color, '--plan-accent': plan.accent }}
               >
@@ -765,7 +776,7 @@ export default function PricingPage() {
           </p>
           <button
             className="enterprise-cta-btn"
-            onClick={() => window.open('mailto:sales@debateforge.tech?subject=Enterprise%20Inquiry', '_blank')}
+            onClick={() => window.dispatchEvent(new CustomEvent('df:open-contact', { detail: { topic: 'institution' } }))}
             id="pricing-contact-sales"
           >
             Talk to Sales →

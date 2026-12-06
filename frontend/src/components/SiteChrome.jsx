@@ -1,11 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import CopyButton from './CopyButton';
 import ThemeToggle from './ThemeToggle';
 import SiteSearchModal from './SiteSearchModal';
 import './SiteChrome.css';
 
 const CONSENT_KEY = 'df_cookie_consent';
+const API_BASE = process.env.REACT_APP_API_URL || '';
+
+const SUPPORT_TOPICS = [
+  { value: 'support', label: 'General Support', targetEmail: 'support@debateforge.tech', subject: 'DebateForge Support' },
+  { value: 'billing', label: 'Billing & Pass Help', targetEmail: 'support@debateforge.tech', subject: 'Billing & Pass Support' },
+  { value: 'bug_report', label: 'Bug Report', targetEmail: 'support@debateforge.tech', subject: 'DebateForge Bug Report' },
+  { value: 'institution', label: 'Campus & Institutional Plans', targetEmail: 'sales@debateforge.tech', subject: 'College / Institution Inquiry' },
+];
 
 /**
  * Sticky sub-navigation bar for secondary public pages (Pricing, About, GD Topics, Legal, Feedback).
@@ -60,18 +69,230 @@ export function StickySubNav({ backTo = '/', backLabel = '← Back', onOpenSearc
 }
 
 /**
+ * In-app support/sales contact modal with direct mailto + copy fallbacks.
+ */
+function ContactSupportModal({ isOpen, initialTopic = 'support', currentPath = '/', onClose }) {
+  const [topic, setTopic] = useState(initialTopic);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTopic(SUPPORT_TOPICS.some((t) => t.value === initialTopic) ? initialTopic : 'support');
+    setError('');
+    setSuccess('');
+  }, [isOpen, initialTopic]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const activeMeta = SUPPORT_TOPICS.find((t) => t.value === topic) || SUPPORT_TOPICS[0];
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address so we can reply.');
+      return;
+    }
+    if (message.trim().length < 10) {
+      setError('Please enter at least 10 characters describing how we can help.');
+      return;
+    }
+
+    setSending(true);
+    try {
+      const token = typeof window !== 'undefined' ? window.localStorage.getItem('token') : null;
+      const res = await axios.post(
+        `${API_BASE}/api/support`,
+        {
+          name: name.trim(),
+          email: cleanEmail,
+          topic,
+          subject: activeMeta.subject,
+          message: message.trim(),
+          pageUrl: currentPath,
+        },
+        {
+          withCredentials: true,
+          headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        }
+      );
+      setSuccess(res.data?.message || 'Your message has been sent. We will reply shortly.');
+      setMessage('');
+    } catch (err) {
+      setError(
+        err.response?.data?.error ||
+          'Could not send message right now. You can also email us directly below.'
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div
+      className="df-modal-backdrop"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      data-testid="contact-modal-backdrop"
+    >
+      <div
+        className="df-contact-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Contact DebateForge Support"
+        data-testid="contact-support-modal"
+      >
+        <div className="df-contact-popover-header">
+          <span className="df-contact-popover-title">Contact DebateForge</span>
+          <button
+            type="button"
+            className="df-contact-close"
+            onClick={onClose}
+            aria-label="Close contact dialog"
+          >
+            ✕
+          </button>
+        </div>
+
+        <p className="df-contact-modal-sub">
+          Send a message directly to our team — no email app setup required.
+        </p>
+
+        {error && (
+          <div className="df-form-alert df-form-alert--error" role="alert">
+            {error}
+          </div>
+        )}
+        {success && (
+          <div className="df-form-alert df-form-alert--success" role="status">
+            {success}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="df-contact-form">
+          <label className="df-contact-field">
+            <span>Topic</span>
+            <select
+              className="df-contact-input"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+            >
+              {SUPPORT_TOPICS.map((t) => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="df-contact-field">
+            <span>Your Email</span>
+            <input
+              type="email"
+              className="df-contact-input"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              maxLength={200}
+              required
+            />
+          </label>
+
+          <label className="df-contact-field">
+            <span>Name (optional)</span>
+            <input
+              type="text"
+              className="df-contact-input"
+              placeholder="Your name or college"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+            />
+          </label>
+
+          <label className="df-contact-field">
+            <span>Message</span>
+            <textarea
+              className="df-contact-textarea"
+              placeholder={
+                topic === 'institution'
+                  ? 'Tell us your institution name, approximate seats needed, or questions...'
+                  : 'How can we help you today?'
+              }
+              value={message}
+              onChange={(e) => setMessage(e.target.value.slice(0, 2000))}
+              maxLength={2000}
+              rows={4}
+              required
+            />
+          </label>
+
+          <button
+            type="submit"
+            className="df-contact-submit"
+            disabled={sending}
+            data-testid="contact-submit-btn"
+          >
+            {sending ? 'Sending...' : 'Send Message →'}
+          </button>
+        </form>
+
+        <div className="df-contact-direct-bar">
+          <div className="df-contact-direct-email">
+            <span>Direct email:</span>
+            <strong>{activeMeta.targetEmail}</strong>
+          </div>
+          <div className="df-contact-direct-actions">
+            <CopyButton text={activeMeta.targetEmail} label="Copy" />
+            <a
+              href={`mailto:${activeMeta.targetEmail}?subject=${encodeURIComponent(activeMeta.subject)}`}
+              className="df-copy-btn df-mailto-link"
+            >
+              Open Mail App ↗
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Global site overlays rendered cleanly inside BrowserRouter:
  * - Top scroll progress indicator (#8)
  * - Back to top button (#4)
- * - Floating contact popover (#20)
+ * - Floating contact popover + in-app Support dialog (#20)
  * - Cookie consent banner (#2)
  * - Global Cmd/Ctrl+K Search modal (#3)
  */
 export default function SiteChrome() {
   const location = useLocation();
+  const dockRef = useRef(null);
   const [scrollPct, setScrollPct] = useState(0);
   const [showTop, setShowTop] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [contactTopic, setContactTopic] = useState('support');
   const [searchOpen, setSearchOpen] = useState(false);
   const [initialQuery, setInitialQuery] = useState('');
   const [cookieConsent, setCookieConsent] = useState(() => {
@@ -86,6 +307,12 @@ export default function SiteChrome() {
   const isDebateRoom = location.pathname.startsWith('/debate/');
   const isAdminRoute = location.pathname.startsWith('/admin');
   const hideFloatingChrome = isDebateRoom || isAdminRoute;
+
+  const openContactModal = (topic = 'support') => {
+    setContactOpen(false);
+    setContactTopic(topic);
+    setContactModalOpen(true);
+  };
 
   // Sync scroll progress bar + back-to-top visibility
   useEffect(() => {
@@ -104,25 +331,49 @@ export default function SiteChrome() {
     return () => window.removeEventListener('scroll', onScroll);
   }, [location.pathname]);
 
-  // Global Cmd/Ctrl+K shortcut & custom event trigger for opening site search
+  // Global Cmd/Ctrl+K shortcut & custom event triggers for search and contact dialog
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
       }
+      if (e.key === 'Escape' && contactOpen) {
+        setContactOpen(false);
+      }
     };
-    const onOpenEvent = (e) => {
+    const onOpenSearch = (e) => {
       if (typeof e.detail?.query === 'string') setInitialQuery(e.detail.query);
       setSearchOpen(true);
     };
+    const onOpenContact = (e) => {
+      openContactModal(e.detail?.topic || 'support');
+    };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('df:open-search', onOpenEvent);
+    window.addEventListener('df:open-search', onOpenSearch);
+    window.addEventListener('df:open-contact', onOpenContact);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('df:open-search', onOpenEvent);
+      window.removeEventListener('df:open-search', onOpenSearch);
+      window.removeEventListener('df:open-contact', onOpenContact);
     };
-  }, []);
+  }, [contactOpen]);
+
+  // Close contact popover when clicking outside the floating dock
+  useEffect(() => {
+    if (!contactOpen) return undefined;
+    const handleOutside = (e) => {
+      if (dockRef.current && !dockRef.current.contains(e.target)) {
+        setContactOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [contactOpen]);
 
   // Support index.html SearchAction `/?q=...` query links
   useEffect(() => {
@@ -165,9 +416,17 @@ export default function SiteChrome() {
         initialQuery={initialQuery}
       />
 
+      {/* Support / Institutional Inquiry Modal */}
+      <ContactSupportModal
+        isOpen={contactModalOpen}
+        initialTopic={contactTopic}
+        currentPath={location.pathname}
+        onClose={() => setContactModalOpen(false)}
+      />
+
       {/* 4 & 20. Floating Back-to-Top + Contact Support Dock */}
       {!hideFloatingChrome && (
-        <div className="df-floating-dock">
+        <div className="df-floating-dock" ref={dockRef}>
           {showTop && (
             <button
               type="button"
@@ -201,31 +460,36 @@ export default function SiteChrome() {
               </div>
               <div className="df-contact-links">
                 <div className="df-contact-row">
-                  <span>support@debateforge.tech</span>
+                  <span className="df-contact-email-text">support@debateforge.tech</span>
                   <CopyButton text="support@debateforge.tech" label="Copy" />
                 </div>
-                <a
-                  href="mailto:support@debateforge.tech?subject=DebateForge%20Support"
+                <button
+                  type="button"
                   className="df-contact-row"
+                  onClick={() => openContactModal('support')}
+                  data-testid="contact-email-support-btn"
                 >
                   <span>✉️ Email Support Team</span>
                   <span>→</span>
-                </a>
+                </button>
                 <Link
                   to="/feedback"
                   className="df-contact-row"
                   onClick={() => setContactOpen(false)}
+                  data-testid="contact-feedback-link"
                 >
                   <span>💬 Send Feedback or Bug Report</span>
                   <span>→</span>
                 </Link>
-                <a
-                  href="mailto:sales@debateforge.tech?subject=College%20%2F%20Institution%20Inquiry"
+                <Link
+                  to="/pricing#institution"
                   className="df-contact-row"
+                  onClick={() => setContactOpen(false)}
+                  data-testid="contact-institution-link"
                 >
                   <span>🏫 Campus &amp; Institutional Plans</span>
                   <span>→</span>
-                </a>
+                </Link>
               </div>
             </div>
           )}

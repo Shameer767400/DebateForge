@@ -845,7 +845,7 @@ function initWebSocket(server) {
             format: debate.format || 'freeform',
             round: (debate.totalRounds || 0) + 1,
             phaseIndex: 0,
-            currentLanguage: debate.language || 'en',
+            currentLanguage: normalizeOptionalLang(debate.language) || 'en',
             participants: (debate.participants || []).map((p) => ({
               id: p.userId ? p.userId.toString() : null,
               userId: p.userId ? p.userId.toString() : null,
