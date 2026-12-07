@@ -1,0 +1,26 @@
+# DebateForge
+
+> DebateForge is an AI-powered debate sparring and 4-seat Campus Placement Group Discussion (GD) platform built by Meerambigari Shameer. It provides real-time voice and text debates, live logical fallacy detection, structured scoring (logic, evidence, clarity), ELO rankings, and individual placement evaluation cards.
+
+DebateForge supports 1v1 formats (Freeform, Oxford Union, Lincoln-Douglas, Parliamentary) and a 4-seat Campus Placement Group Discussion Waiting Hall where students can invite peers via room code or WhatsApp link and auto-fill open seats with AI candidates (Aarav, Priya, and Karan). Lobby presets support English (`en`), Telugu (`te`), and Bilingual Auto (`auto`), with additional Indian and international languages selectable inside active debate rooms.
+
+## Public Pages
+
+- [Home — AI Debate & Campus GD Arena](https://www.debateforge.tech/): Product overview, interactive argument sparring demo, key capabilities, and FAQ.
+- [Campus Placement GD Topics (2026)](https://www.debateforge.tech/gd-topics): Curated Group Discussion topics for TCS, Infosys, Accenture, Wipro, and MBA placements with For/Against talking points and recruiter tips.
+- [Pricing & Plans](https://www.debateforge.tech/pricing): Plans in INR — Free (₹0, 5 AI debates/month), 24-Hour Pro Pass (₹49 one-time), Pro (₹999/month or ₹7,999/year), Institution (₹24,999/month or ₹1,99,999/year for up to 50 seats), and custom Enterprise options via Razorpay (UPI, cards, net banking).
+- [About DebateForge](https://www.debateforge.tech/about): Platform mission, background, and founder profile.
+- [Community Feedback & Support](https://www.debateforge.tech/feedback): Verified community reviews, ratings, and open bug-report/support submissions.
+
+## Contact & Support
+
+- General & Billing Support: support@debateforge.tech
+- Campus & Enterprise Inquiries: sales@debateforge.tech
+- Legal & Privacy Inquiries: legal@debateforge.tech, privacy@debateforge.tech
+
+## Optional
+
+- [Privacy Policy](https://www.debateforge.tech/privacy): Data collection, cookies, and privacy practices.
+- [Terms of Service](https://www.debateforge.tech/terms): Platform rules, eligibility, and usage guidelines.
+- [XML Sitemap](https://www.debateforge.tech/sitemap.xml): Public indexable URLs.
+- [Robots Policy](https://www.debateforge.tech/robots.txt): Crawler allow/disallow directives (authenticated app routes such as `/lobby`, `/debate/`, `/dashboard`, `/history`, `/profile`, and `/admin/` are disallowed).

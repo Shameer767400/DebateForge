@@ -4,6 +4,7 @@ Allow: /pricing
 Allow: /about
 Allow: /gd-topics
 Allow: /feedback
+Allow: /llms.txt
 
 Disallow: /dashboard
 Disallow: /profile
