@@ -293,6 +293,33 @@ html[data-theme="light"] .lp-stat-item {
   border-right-color: rgba(15, 23, 42, 0.08);
 }
 
+html[data-theme="light"] .lp-video-card {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="light"] .lp-video-frame {
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .lp-video-chapter-btn {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #334155;
+}
+
+html[data-theme="light"] .lp-video-chapter-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+html[data-theme="light"] .lp-video-chapter-btn--active {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.45);
+  color: #047857;
+}
+
 html[data-theme="light"] .lp-orb-ring {
   border-color: rgba(5, 150, 105, 0.25);
 }

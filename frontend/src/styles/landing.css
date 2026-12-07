@@ -415,6 +415,67 @@ html, body {
   letter-spacing: 0.1em;
 }
 
+/* ── Product Walkthrough Video ── */
+.lp-video-section {
+  padding-bottom: 40px;
+}
+
+.lp-video-card {
+  border-radius: 18px;
+  padding: 18px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(0, 255, 135, 0.16);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+
+.lp-video-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #060912;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lp-video-player {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.lp-video-chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.lp-video-chapter-btn {
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(226, 232, 240, 0.8);
+  font-family: var(--font-ui, monospace);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s, color 0.2s;
+}
+
+.lp-video-chapter-btn:hover {
+  border-color: rgba(0, 255, 135, 0.45);
+  color: #ffffff;
+}
+
+.lp-video-chapter-btn--active {
+  border-color: rgba(0, 255, 135, 0.6);
+  background: rgba(0, 255, 135, 0.12);
+  color: #00ff87;
+}
+
 /* ── Sections ── */
 .lp-section {
   position: relative;
@@ -1008,6 +1069,8 @@ html, body {
 
   .lp-section { padding: 60px 20px; }
   .lp-section--testimonials { padding: 60px 20px; }
+  .lp-video-card { padding: 12px; }
+  .lp-video-chapter-btn { font-size: 0.72rem; padding: 7px 10px; }
   .lp-testimonial-card { padding: 26px 20px; }
   .lp-stats-strip { padding: 32px 20px; gap: 0; flex-wrap: wrap; }
   .lp-stat-item { min-width: 50%; border-right: none; padding: 16px; }

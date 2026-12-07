@@ -31,13 +31,22 @@ const TESTIMONIALS = [
   { quote: '"Feels less like using an app and more like sparring with a rival who\'s read every bad habit I have."', author: 'Lina', role: 'University Debater' },
 ];
 
+const DEMO_CHAPTERS = [
+  { id: 0, time: 0, label: '0:00 · Overview' },
+  { id: 1, time: 3.2, label: '0:03 · Fallacy Radar' },
+  { id: 2, time: 6.7, label: '0:07 · Campus GD & Telugu' },
+  { id: 3, time: 10.0, label: '0:10 · Plans & Passes' },
+];
+
 export default function LandingPage() {
   const navigate = useNavigate();
   const pageRef = useRef(null);
   const canvasRef = useRef(null);
+  const videoRef = useRef(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [menuOpen, setMenuOpen] = useState(false);
   const [liveReviews, setLiveReviews] = useState([]);
+  const [activeChapter, setActiveChapter] = useState(0);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -263,6 +272,61 @@ export default function LandingPage() {
             <div className="lp-stat-label">{s.label}</div>
           </div>
         ))}
+      </section>
+
+      {/* ══════════ PRODUCT WALKTHROUGH VIDEO ══════════ */}
+      <section className="lp-section lp-video-section" id="demo-video">
+        <div className="lp-section-label landing-reveal">Watch it in action</div>
+        <h2 className="lp-section-title landing-reveal">Inside the AI Debate &amp; GD Arena</h2>
+        <p className="lp-section-sub landing-reveal">
+          Preview real-time AI rebuttals, live fallacy radar breakdowns, bilingual campus GD topics, and instant UPI sprint passes.
+        </p>
+
+        <div className="lp-video-card landing-reveal">
+          <div className="lp-video-frame">
+            <video
+              ref={videoRef}
+              className="lp-video-player"
+              controls
+              playsInline
+              preload="metadata"
+              poster="/og-preview.jpg"
+              aria-label="DebateForge product walkthrough video"
+              data-testid="landing-demo-video"
+              onTimeUpdate={(e) => {
+                const cur = e.currentTarget.currentTime || 0;
+                const found = [...DEMO_CHAPTERS].reverse().find((c) => cur >= c.time);
+                if (found && found.id !== activeChapter) setActiveChapter(found.id);
+              }}
+            >
+              <source src="/demo.mp4" type="video/mp4" />
+              Your browser does not support embedded video playback.
+            </video>
+          </div>
+
+          <div className="lp-video-chapters" role="group" aria-label="Video chapters">
+            {DEMO_CHAPTERS.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                className={`lp-video-chapter-btn ${activeChapter === ch.id ? 'lp-video-chapter-btn--active' : ''}`}
+                onClick={() => {
+                  setActiveChapter(ch.id);
+                  const vid = videoRef.current;
+                  if (vid) {
+                    vid.currentTime = ch.time;
+                    const playPromise = vid.play?.();
+                    if (playPromise && typeof playPromise.catch === 'function') {
+                      playPromise.catch(() => {});
+                    }
+                  }
+                }}
+              >
+                {ch.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </section>
 
       {/* ══════════ INTERACTIVE SPARRING PLAYGROUND ══════════ */}

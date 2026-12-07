@@ -36,6 +36,8 @@
     { "source": "/robots.txt", "destination": "/robots.txt" },
     { "source": "/sitemap.xml", "destination": "/sitemap.xml" },
     { "source": "/llms.txt", "destination": "/llms.txt" },
+    { "source": "/demo.mp4", "destination": "/demo.mp4" },
+    { "source": "/og-preview.jpg", "destination": "/og-preview.jpg" },
     { "source": "/gd-topics", "destination": "/gd-topics/index.html" },
     { "source": "/pricing", "destination": "/pricing/index.html" },
     { "source": "/about", "destination": "/about/index.html" },
