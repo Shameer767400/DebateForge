@@ -271,16 +271,18 @@ export default function LobbyPage() {
         selectedTopic?.id &&
         (String(selectedTopic.id).startsWith('gd-') || String(selectedTopic.id).startsWith('mun-'));
 
+      const effectiveLanguage = format === 'group_discussion' ? language : 'en';
+
       const body =
         mode === 'custom' || isCuratedCustom
-          ? { customTopic: activeTopic, side, difficulty, persona, format, language }
+          ? { customTopic: activeTopic, side, difficulty, persona, format, language: effectiveLanguage }
           : {
               topicId: selectedTopic._id ?? selectedTopic.id,
               side,
               difficulty,
               persona,
               format,
-              language,
+              language: effectiveLanguage,
             };
 
       const res = await api.post('/api/debates/start', body);
@@ -707,27 +709,27 @@ export default function LobbyPage() {
         )}
       </div>
 
-      {/* ── Language selector ── */}
-      <div className={`lobby-section ${format ? 'lobby-section--open' : ''}`}>
-        <h2 className="lobby-section-title">
-          {format === 'group_discussion' ? 'Choose GD Language' : 'Choose Debate Language'}
-        </h2>
-        <div className="format-row">
-          {LANGUAGES.map((l) => (
-            <button
-              key={l.key}
-              type="button"
-              className={`format-card ${language === l.key ? 'format-card--active' : ''}`}
-              onClick={() => setLanguage(l.key)}
-            >
-              <span className="format-badge" style={{ background: l.badgeColor }}>{l.badge}</span>
-              <span className="format-icon">{l.flag}</span>
-              <span className="format-name">{l.name}</span>
-              <span className="format-desc">{l.desc}</span>
-            </button>
-          ))}
+      {/* ── Language selector (Group Discussion mode only) ── */}
+      {format === 'group_discussion' && (
+        <div className="lobby-section lobby-section--open">
+          <h2 className="lobby-section-title">Choose GD Language</h2>
+          <div className="format-row">
+            {LANGUAGES.map((l) => (
+              <button
+                key={l.key}
+                type="button"
+                className={`format-card ${language === l.key ? 'format-card--active' : ''}`}
+                onClick={() => setLanguage(l.key)}
+              >
+                <span className="format-badge" style={{ background: l.badgeColor }}>{l.badge}</span>
+                <span className="format-icon">{l.flag}</span>
+                <span className="format-name">{l.name}</span>
+                <span className="format-desc">{l.desc}</span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── Error ── */}
       {error && <p className="lobby-error">{error}</p>}
