@@ -252,5 +252,37 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
     expect(mockStopAISpeaking).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Tap to Speak/i })).toBeEnabled();
     expect(mockToast.error).toHaveBeenCalledWith('AI response timed out. You can speak or type again.');
+
+    // User starts a new recording while timed-out turn events arrive late
+    fireEvent.click(screen.getByRole('button', { name: /Tap to Speak/i }));
+    expect(screen.getByRole('button', { name: /Tap to Submit/i })).toBeInTheDocument();
+
+    act(() => {
+      latestOnEvent('ai_text_chunk', { text: 'Late stale token', turnId: 't-stuck' });
+      latestOnEvent('ai_turn_complete', {
+        fullText: 'Partial AI response... Late stale token',
+        round: 2,
+        turnId: 't-stuck',
+      });
+    });
+
+    // Recording phase must remain intact and late stale text must be ignored
+    expect(screen.getByRole('button', { name: /Tap to Submit/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Late stale token/i)).not.toBeInTheDocument();
+
+    // Next turn starting with ai_thinking works normally
+    act(() => {
+      latestOnEvent('ai_thinking', { language: 'en' });
+      latestOnEvent('ai_text_chunk', { text: 'Next turn reply.', turnId: 't-next' });
+      latestOnEvent('ai_turn_complete', { fullText: 'Next turn reply.', round: 3, turnId: 't-next' });
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    expect(screen.getByText('Next turn reply.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tap to Speak/i })).toBeEnabled();
+    vi.useRealTimers();
   });
 });

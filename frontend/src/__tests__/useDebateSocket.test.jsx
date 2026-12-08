@@ -173,4 +173,80 @@ describe('useDebateSocket TTS queue & hang recovery', () => {
     });
     expect(result.current.isAISpeaking).toBe(false);
   });
+
+  it('forwards whitespace-only chunks untrimmed so sentence boundaries match displayed text', () => {
+    const { result } = renderHook(() => useDebateSocket('debate-ws', { preferredLang: 'en' }));
+
+    act(() => {
+      handlers.ai_thinking({ language: 'en' });
+      handlers.ai_text_chunk({ text: 'First point.', turnId: 't-ws' });
+      handlers.ai_text_chunk({ text: ' ', turnId: 't-ws' });
+      handlers.ai_text_chunk({ text: 'Second point.', turnId: 't-ws' });
+    });
+
+    // Whitespace chunk triggered split at "First point. " before ai_turn_complete
+    expect(spokenUtterances.length).toBe(1);
+    expect(spokenUtterances[0].text).toBe('First point.');
+
+    act(() => {
+      mockSynth.speaking = false;
+      spokenUtterances[0].onend?.();
+      handlers.ai_turn_complete({ fullText: 'First point. Second point.', round: 2, turnId: 't-ws' });
+    });
+
+    expect(spokenUtterances.length).toBe(2);
+    expect(spokenUtterances[1].text).toBe('Second point.');
+    expect(result.current.isAISpeaking).toBe(true);
+  });
+
+  it('keeps interrupted turn suppressed across late chunks and ai_turn_complete until next ai_thinking', () => {
+    const { result } = renderHook(() => useDebateSocket('debate-stop', { preferredLang: 'en' }));
+
+    // Turn 1 starts streaming non-placeholder chunk, then user clicks Stop AI Voice mid-turn
+    act(() => {
+      handlers.ai_thinking({ language: 'en' });
+      handlers.ai_text_chunk({ text: 'First sentence. ', turnId: 't-int' });
+    });
+    expect(spokenUtterances.length).toBe(1);
+
+    act(() => {
+      result.current.stopAISpeaking();
+    });
+    expect(result.current.isAISpeaking).toBe(false);
+
+    // Late chunks and ai_turn_complete for the interrupted turn must NOT restart TTS or enqueue fullText
+    act(() => {
+      handlers.ai_text_chunk({ text: 'More late words. Another sentence. ', turnId: 't-int' });
+      handlers.ai_turn_complete({
+        fullText: 'First sentence. More late words. Another sentence.',
+        round: 2,
+        turnId: 't-int',
+      });
+    });
+
+    expect(spokenUtterances.length).toBe(1);
+    expect(result.current.isAISpeaking).toBe(false);
+
+    // Non-English case: interrupted after placeholder before any chunksSpokenRef, then ai_turn_complete arrives
+    act(() => {
+      handlers.ai_thinking({ language: 'te' });
+      handlers.ai_text_chunk({ text: '…', isPlaceholder: true, turnId: 't-te' });
+      result.current.stopAISpeaking();
+      handlers.ai_turn_complete({ fullText: 'తెలుగు సమాధానం.', round: 3, turnId: 't-te' });
+    });
+    expect(spokenUtterances.length).toBe(1);
+    expect(result.current.isAISpeaking).toBe(false);
+
+    // Next turn starting with ai_thinking clears suppression and speaks normally
+    act(() => {
+      handlers.ai_thinking({ language: 'en' });
+      handlers.ai_text_chunk({ text: 'Fresh next turn.', turnId: 't-fresh' });
+      handlers.ai_turn_complete({ fullText: 'Fresh next turn.', round: 4, turnId: 't-fresh' });
+      vi.advanceTimersByTime(65);
+    });
+
+    expect(spokenUtterances.length).toBe(2);
+    expect(spokenUtterances[1].text).toBe('Fresh next turn.');
+    expect(result.current.isAISpeaking).toBe(true);
+  });
 });

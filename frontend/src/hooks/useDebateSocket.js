@@ -98,6 +98,9 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
   const shouldKeepRecognizingRef = useRef(false);
   const debateJoinedRef = useRef(false); // true once 'debate_joined' is received — prevents set_language race
   const chunksSpokenRef = useRef(false); // true if any ai_text_chunk had spoken content — prevents double-speak on ai_turn_complete
+  const currentTurnIdRef = useRef(null); // tracks active AI turnId for targeted suppression
+  const suppressedTurnIdsRef = useRef(new Set()); // interrupted turnIds whose remaining events must not speak
+  const ttsTurnSuppressedRef = useRef(false); // true after user/timeout stops current turn until next ai_thinking
 
   /* keep refs fresh without re-running socket effect */
   useEffect(() => { onEventRef.current = onEvent; }, [onEvent]);
@@ -252,15 +255,23 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     }
   }, []);
 
-  const stopAllTTS = useCallback(() => {
+  const stopAllTTS = useCallback(({ suppressCurrentTurn = false, resetTurnState = true } = {}) => {
     const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
     const wasBusy = Boolean(ttsActiveRef.current || synth?.speaking || synth?.pending);
     ttsGenerationRef.current += 1;
     ttsQueueRef.current = [];
     ttsActiveRef.current = false;
     sentenceBufRef.current = '';
-    spokenUpToRef.current = 0;
-    chunksSpokenRef.current = false;
+    if (suppressCurrentTurn) {
+      ttsTurnSuppressedRef.current = true;
+      if (currentTurnIdRef.current) {
+        suppressedTurnIdsRef.current.add(currentTurnIdRef.current);
+      }
+    } else if (resetTurnState) {
+      ttsTurnSuppressedRef.current = false;
+      spokenUpToRef.current = 0;
+      chunksSpokenRef.current = false;
+    }
     clearTTSTimers();
     if (synth) {
       try {
@@ -272,6 +283,10 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     }
     setIsAISpeaking(false);
   }, [clearTTSTimers]);
+
+  const stopAISpeaking = useCallback(() => {
+    stopAllTTS({ suppressCurrentTurn: true, resetTurnState: false });
+  }, [stopAllTTS]);
 
   const pumpTTSQueue = useCallback(() => {
     if (!voiceEnabledRef.current) {
@@ -507,36 +522,59 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
 
         /* Browser-based TTS — speak incoming text chunks as sentences form */
         if (event === 'ai_thinking') {
-          // New AI turn starting — reset buffer and cancel any queued speech
-          stopAllTTS();
+          // New AI turn starting — clear prior turn suppression and cancel any leftover speech
+          currentTurnIdRef.current = null;
+          stopAllTTS({ suppressCurrentTurn: false, resetTurnState: true });
         }
 
         if (event === 'ai_text_chunk') {
-          // Skip placeholder dots — they are not real AI text
           const chunkText = data.text ?? data.chunk ?? '';
-          if (!data.isPlaceholder && chunkText.trim()) {
+          const chunkTurnId = data.turnId || null;
+          const isTurnSuppressed =
+            ttsTurnSuppressedRef.current ||
+            Boolean(chunkTurnId && suppressedTurnIdsRef.current.has(chunkTurnId));
+
+          if (chunkTurnId && ttsTurnSuppressedRef.current) {
+            suppressedTurnIdsRef.current.add(chunkTurnId);
+          } else if (chunkTurnId && !isTurnSuppressed) {
+            currentTurnIdRef.current = chunkTurnId;
+          }
+
+          // Skip placeholder dots; forward nonempty chunks verbatim (preserving whitespace delimiters)
+          if (!data.isPlaceholder && chunkText && !isTurnSuppressed) {
             handleAiTextChunk(chunkText);
-            chunksSpokenRef.current = true;
+            if (chunkText.trim()) {
+              chunksSpokenRef.current = true;
+            }
           }
         }
 
         /* Flush any remaining text when the turn is done.
            For non-English debates, the sentence buffer is empty (raw chunks
            were suppressed). In that case, speak the full translated text.
-           IMPORTANT: Only speak fullText if we HAVEN'T already spoken chunks. */
+           IMPORTANT: Only speak fullText if we HAVEN'T already spoken chunks
+           and the current turn was not interrupted/suppressed. */
         if (event === 'ai_turn_complete') {
           if (data?.detectedLanguage) {
             detectedLanguageRef.current = data.detectedLanguage;
           }
-          const remaining = sentenceBufRef.current;
-          if (remaining && remaining.trim()) {
-            enqueueSpeechText(remaining);
-          } else if (data?.fullText && !chunksSpokenRef.current) {
-            enqueueSpeechText(data.fullText);
+          const completeTurnId = data?.turnId || null;
+          const isTurnSuppressed =
+            ttsTurnSuppressedRef.current ||
+            Boolean(completeTurnId && suppressedTurnIdsRef.current.has(completeTurnId));
+
+          if (!isTurnSuppressed) {
+            const remaining = sentenceBufRef.current;
+            if (remaining && remaining.trim()) {
+              enqueueSpeechText(remaining);
+            } else if (data?.fullText && !chunksSpokenRef.current) {
+              enqueueSpeechText(data.fullText);
+            }
           }
           sentenceBufRef.current = '';
           spokenUpToRef.current = 0;
           chunksSpokenRef.current = false;
+          currentTurnIdRef.current = null;
         }
 
         /* Propagate every event to caller (debounce errors) */
@@ -790,7 +828,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     // so calling it here too would create duplicate SpeechRecognition instances.
     try {
       shouldKeepRecognizingRef.current = true;
-      stopAllTTS();
+      stopAISpeaking();
 
       /* On mobile, resume AudioContext on user gesture (required by iOS/Android) */
       if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
@@ -878,14 +916,14 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
         });
       }
     }
-  }, [startRecordingWithMediaRecorder, startRecordingFallback, stopAllTTS]);
+  }, [startRecordingWithMediaRecorder, startRecordingFallback, stopAISpeaking]);
 
   /** Send a typed text argument via the transcript_direct event */
   const sendText = useCallback((text) => {
     if (!text?.trim() || !socketRef.current) return;
-    stopAllTTS();
+    stopAISpeaking();
     socketRef.current.emit('transcript_direct', { debateId, text: text.trim() });
-  }, [debateId, stopAllTTS]);
+  }, [debateId, stopAISpeaking]);
 
   const stopRecording = useCallback(() => {
     /* Only emit audio_end if a recording was actually active */
@@ -894,7 +932,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     shouldKeepRecognizingRef.current = false;
 
     // Cancel any ongoing AI TTS so it doesn't play over the user's next turn
-    stopAllTTS();
+    stopAISpeaking();
 
     const recorder = mediaRecRef.current;
     const finalTranscript = liveTranscriptRef.current?.trim();
@@ -952,7 +990,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
       liveTranscriptRef.current = '';
     }, 400);
 
-  }, [debateId, sendText, stopAllTTS]);
+  }, [debateId, sendText, stopAISpeaking]);
 
   const endDebate = useCallback(() => {
     // Cancel all TTS playback immediately when ending the debate
@@ -987,7 +1025,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     const isOn = !!enabled;
     voiceEnabledRef.current = isOn;
     if (!isOn) {
-      stopAllTTS();
+      stopAllTTS({ suppressCurrentTurn: false, resetTurnState: false });
     }
   }, [stopAllTTS]);
 
@@ -1019,7 +1057,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     setLanguage,
     setVoiceEnabled,
     setTtsLanguageOverride,
-    stopAISpeaking: stopAllTTS,
+    stopAISpeaking,
     liveTranscript,
     isAISpeaking,
     audioSupported,

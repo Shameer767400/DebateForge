@@ -352,6 +352,9 @@ export default function DebateRoomPage() {
   const [startingGD, setStartingGD] = useState(false);
   const [gdCountdown, setGdCountdown] = useState(null);
   const countdownTimerRef = useRef(null);
+  const activeStreamingTurnIdRef = useRef(null);
+  const timedOutActiveTurnRef = useRef(false);
+  const timedOutTurnIdsRef = useRef(new Set());
 
   /* Incrementing key used to guarantee the timer resets every new user_turn */
   const [timerKey, setTimerKey] = useState(0);
@@ -532,6 +535,8 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
 
       /* GPT-4 is generating — show thinking dots */
       case 'ai_thinking':
+        timedOutActiveTurnRef.current = false;
+        activeStreamingTurnIdRef.current = null;
         setPhase('processing');
         break;
 
@@ -540,6 +545,18 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
         const token = data.text ?? data.chunk ?? '';
         const isPlaceholder = !!data.isPlaceholder;
         const chunkTurnId = data.turnId || null;
+
+        if (
+          (chunkTurnId && timedOutTurnIdsRef.current.has(chunkTurnId)) ||
+          timedOutActiveTurnRef.current
+        ) {
+          if (chunkTurnId) timedOutTurnIdsRef.current.add(chunkTurnId);
+          break;
+        }
+        if (chunkTurnId) {
+          activeStreamingTurnIdRef.current = chunkTurnId;
+        }
+
         setPhase('ai_speaking');
 
         if (token.includes('[Aarav]')) setActiveGDSpeaker('Aarav');
@@ -578,12 +595,21 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
 
       /* Gemini is translating the AI response to the user's selected language */
       case 'ai_translating':
+        if (timedOutActiveTurnRef.current) break;
         setPhase('ai_speaking'); // keep the AI speaking indicator active
         break;
 
       /* AI finished its turn — match by turnId (precise) or first streaming bubble */
       case 'ai_turn_complete': {
         const completeTurnId = data.turnId || null;
+        if (
+          (completeTurnId && timedOutTurnIdsRef.current.has(completeTurnId)) ||
+          timedOutActiveTurnRef.current
+        ) {
+          if (completeTurnId) timedOutTurnIdsRef.current.add(completeTurnId);
+          break;
+        }
+        activeStreamingTurnIdRef.current = null;
         setActiveGDSpeaker(null);
         setMessages((prev) => {
           const hasTurnIdMatch = completeTurnId && prev.some((m) => m.isStreaming && m.turnId === completeTurnId);
@@ -1112,6 +1138,11 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
   useEffect(() => {
     if (phase !== 'processing' && phase !== 'ai_speaking') return;
     const recoveryTimer = setTimeout(() => {
+      timedOutActiveTurnRef.current = true;
+      if (activeStreamingTurnIdRef.current) {
+        timedOutTurnIdsRef.current.add(activeStreamingTurnIdRef.current);
+      }
+      activeStreamingTurnIdRef.current = null;
       stopAISpeaking?.();
       setMessages((prev) => prev.map((m) => (
         m.isStreaming ? { ...m, isStreaming: false, isPlaceholder: false } : m
