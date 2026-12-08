@@ -726,6 +726,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
     setVoiceEnabled: setHookVoiceEnabled,
     setTtsLanguageOverride,
     setLanguage,
+    stopAISpeaking,
   } = useDebateSocket(debateId, {
     onEvent: handleEvent,
     selectedVoiceURI,
@@ -1099,12 +1100,27 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
   }, [phase, startRecording, stopRecording]);
 
   /* ── Derived ── */
-  const timerOffset  = RING_C - (timer / timerMax) * RING_C;
-  const isRecording  = phase === 'recording';
-  const isProcessing = phase === 'processing';
-  // isAISpeaking: trust both phase state AND the hook's AudioContext flag
-  const isAISpeaking = phase === 'ai_speaking' || hookIsAISpeaking;
-  const isEnded      = phase === 'ended';
+  const timerOffset   = RING_C - (timer / timerMax) * RING_C;
+  const isRecording   = phase === 'recording';
+  const isProcessing  = phase === 'processing';
+  const isStreamingAI = phase === 'ai_speaking';
+  // isAISpeaking drives waveform/podium visuals, while mic only locks during processing / active stream
+  const isAISpeaking  = isStreamingAI || hookIsAISpeaking;
+  const isEnded       = phase === 'ended';
+
+  /* ── Failsafe: never stay trapped in processing / ai_speaking if stream drops ── */
+  useEffect(() => {
+    if (phase !== 'processing' && phase !== 'ai_speaking') return;
+    const recoveryTimer = setTimeout(() => {
+      stopAISpeaking?.();
+      setMessages((prev) => prev.map((m) => (
+        m.isStreaming ? { ...m, isStreaming: false, isPlaceholder: false } : m
+      )));
+      setPhase('user_turn');
+      toast.error('AI response timed out. You can speak or type again.');
+    }, 60000);
+    return () => clearTimeout(recoveryTimer);
+  }, [phase, stopAISpeaking, toast]);
 
   /* ── handleDownloadReport ── */
   const handleDownloadReport = useCallback(() => {
@@ -1726,10 +1742,10 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 className={[
                   'mic-btn',
                   isRecording  ? 'mic-btn--recording'  : '',
-                  isProcessing || isAISpeaking ? 'mic-btn--processing' : '',
+                  isProcessing || isStreamingAI ? 'mic-btn--processing' : '',
                 ].join(' ')}
                 onClick={handleMicToggle}
-                disabled={isProcessing || isAISpeaking || isEvaluating || isEnded}
+                disabled={isProcessing || isStreamingAI || isEvaluating || isEnded}
                 aria-label={isRecording ? 'Tap to Submit' : 'Tap to Speak'}
               >
                 {isProcessing ? (
@@ -1739,11 +1755,21 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 )}
               </button>
               <span className="mic-label">
-                {isRecording  ? 'Tap to Submit'     :
-                 isProcessing ? 'Processing…'       :
-                 isAISpeaking ? 'AI Speaking…'      :
+                {isRecording      ? 'Tap to Submit'  :
+                 isProcessing     ? 'Processing…'    :
+                 isStreamingAI    ? 'AI Speaking…'   :
+                 hookIsAISpeaking ? 'Tap to Interrupt & Speak' :
                   'Tap to Speak'}
               </span>
+              {hookIsAISpeaking && !isRecording && !isEnded && (
+                <button
+                  type="button"
+                  className="debate-voice-stop-btn"
+                  onClick={() => stopAISpeaking?.()}
+                >
+                  🔇 Stop AI Voice
+                </button>
+              )}
             </div>
 
             {/* Text input fallback */}

@@ -417,6 +417,24 @@
   letter-spacing: 0.04em;
 }
 
+.debate-voice-stop-btn {
+  padding: 4px 10px;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent-ai);
+  background: rgba(255, 51, 102, 0.1);
+  border: 1px solid rgba(255, 51, 102, 0.35);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.debate-voice-stop-btn:hover {
+  background: rgba(255, 51, 102, 0.18);
+  border-color: var(--accent-ai);
+}
+
 /* ── Text input fallback ── */
 .text-input-row {
   display: flex;

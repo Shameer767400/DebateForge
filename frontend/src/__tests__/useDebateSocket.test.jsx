@@ -1,0 +1,176 @@
+import { renderHook, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useDebateSocket } from '../hooks/useDebateSocket';
+
+const handlers = {};
+const mockSocket = {
+  connected: true,
+  on: vi.fn((event, cb) => {
+    handlers[event] = cb;
+  }),
+  emit: vi.fn(),
+  disconnect: vi.fn(),
+};
+
+vi.mock('socket.io-client', () => ({
+  io: vi.fn(() => mockSocket),
+}));
+
+describe('useDebateSocket TTS queue & hang recovery', () => {
+  let spokenUtterances;
+  let mockSynth;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.keys(handlers).forEach((k) => delete handlers[k]);
+    mockSocket.on.mockClear();
+    mockSocket.emit.mockClear();
+    mockSocket.disconnect.mockClear();
+
+    spokenUtterances = [];
+    mockSynth = {
+      speaking: false,
+      paused: false,
+      pending: false,
+      getVoices: vi.fn(() => [
+        { name: 'Google US English', lang: 'en-US', localService: false, voiceURI: 'google-en' },
+        { name: 'Samantha', lang: 'en-US', localService: true, voiceURI: 'samantha-local' },
+      ]),
+      speak: vi.fn((utterance) => {
+        mockSynth.speaking = true;
+        spokenUtterances.push(utterance);
+        utterance.onstart?.();
+      }),
+      cancel: vi.fn(() => {
+        mockSynth.speaking = false;
+        mockSynth.pending = false;
+      }),
+      pause: vi.fn(),
+      resume: vi.fn(),
+      onvoiceschanged: null,
+    };
+
+    class MockSpeechSynthesisUtterance {
+      constructor(text) {
+        this.text = text;
+        this.lang = '';
+        this.voice = null;
+        this.rate = 1;
+        this.pitch = 1;
+        this.volume = 1;
+        this.onstart = null;
+        this.onend = null;
+        this.onerror = null;
+      }
+    }
+
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: mockSynth,
+      writable: true,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      value: MockSpeechSynthesisUtterance,
+      writable: true,
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('chunks long AI responses into <=135 char utterances, prefers local voice, and clears isAISpeaking cleanly', () => {
+    const { result } = renderHook(() => useDebateSocket('debate-1', { preferredLang: 'en' }));
+
+    const longResponse =
+      "Your argument ignores the fundamental flaw in DebateForge's premise: AI cannot replicate the high-stakes nuance of human group dynamics. " +
+      "McKinsey's 2023 report shows that 78% of hiring managers reject candidates who rely solely on digital simulations for soft skills assessment. " +
+      'You are committing a hasty generalization by assuming a chatbot can substitute for complex calibration. ' +
+      'How do you justify the lack of empirical evidence that AI feedback improves real-world interview performance?';
+
+    act(() => {
+      handlers.ai_thinking({ language: 'en' });
+      handlers.ai_text_chunk({ text: longResponse, turnId: 'turn-1' });
+      handlers.ai_turn_complete({ fullText: longResponse, round: 2, turnId: 'turn-1' });
+    });
+
+    expect(result.current.isAISpeaking).toBe(true);
+    expect(spokenUtterances.length).toBe(1);
+    expect(spokenUtterances[0].voice?.name).toBe('Samantha');
+    expect(spokenUtterances[0].text.length).toBeLessThanOrEqual(135);
+
+    // Advance sequentially through all queued chunks until finished
+    let guard = 0;
+    while (result.current.isAISpeaking && guard < 20) {
+      const active = spokenUtterances[spokenUtterances.length - 1];
+      act(() => {
+        mockSynth.speaking = false;
+        active.onend?.();
+      });
+      guard += 1;
+    }
+
+    expect(spokenUtterances.length).toBeGreaterThanOrEqual(4);
+    expect(spokenUtterances.every((u) => u.text.length <= 135)).toBe(true);
+    expect(spokenUtterances.map((u) => u.text).join(' ')).toContain('empirical evidence');
+    expect(result.current.isAISpeaking).toBe(false);
+  });
+
+  it('recovers from utterance.onerror and hangs where Chrome never fires onend', () => {
+    const { result } = renderHook(() => useDebateSocket('debate-2', { preferredLang: 'en' }));
+
+    act(() => {
+      handlers.ai_text_chunk({ text: 'First sentence finishes. Second sentence hangs.', turnId: 't-2' });
+      handlers.ai_turn_complete({ fullText: 'First sentence finishes. Second sentence hangs.', round: 2, turnId: 't-2' });
+    });
+
+    expect(result.current.isAISpeaking).toBe(true);
+    expect(spokenUtterances.length).toBe(1);
+
+    // Simulate Chrome firing onerror on chunk 1 — must advance to chunk 2, not stall
+    act(() => {
+      spokenUtterances[0].onerror?.({ error: 'synthesis-failed' });
+    });
+
+    expect(spokenUtterances.length).toBe(2);
+    expect(spokenUtterances[1].text).toBe('Second sentence hangs.');
+    expect(result.current.isAISpeaking).toBe(true);
+
+    // Simulate Chrome hanging forever on chunk 2 (no onend/onerror ever fired)
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+
+    expect(mockSynth.cancel).toHaveBeenCalled();
+    expect(result.current.isAISpeaking).toBe(false);
+  });
+
+  it('immediately cancels speech and clears isAISpeaking when voice is disabled or interrupted', () => {
+    const { result } = renderHook(() => useDebateSocket('debate-3', { preferredLang: 'en' }));
+
+    act(() => {
+      handlers.ai_text_chunk({ text: 'Speaking sentence one. Speaking sentence two.', turnId: 't-3' });
+    });
+
+    expect(result.current.isAISpeaking).toBe(true);
+
+    act(() => {
+      result.current.setVoiceEnabled(false);
+    });
+
+    expect(mockSynth.cancel).toHaveBeenCalled();
+    expect(result.current.isAISpeaking).toBe(false);
+
+    act(() => {
+      result.current.setVoiceEnabled(true);
+      handlers.ai_text_chunk({ text: 'Another spoken turn. Still speaking.', turnId: 't-4' });
+    });
+    expect(result.current.isAISpeaking).toBe(true);
+
+    act(() => {
+      result.current.stopAISpeaking();
+    });
+    expect(result.current.isAISpeaking).toBe(false);
+  });
+});

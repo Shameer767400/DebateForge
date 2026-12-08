@@ -8,6 +8,9 @@ const mockApiGet = vi.fn();
 const mockApiPost = vi.fn();
 const mockEndDebate = vi.fn(() => true);
 const mockSetLanguage = vi.fn();
+const mockStopAISpeaking = vi.fn();
+const mockStartRecording = vi.fn();
+let mockHookIsAISpeaking = false;
 const mockToast = {
   info: vi.fn(),
   success: vi.fn(),
@@ -38,17 +41,18 @@ vi.mock('../hooks/useDebateSocket', () => ({
     latestOnEvent = opts.onEvent;
     return {
       connected: true,
-      startRecording: vi.fn(),
+      startRecording: mockStartRecording,
       stopRecording: vi.fn(),
       endDebate: mockEndDebate,
       sendText: vi.fn(),
       broadcastGDCountdown: vi.fn(),
       liveTranscript: '',
-      isAISpeaking: false,
+      isAISpeaking: mockHookIsAISpeaking,
       availableVoices: [],
       setVoiceEnabled: vi.fn(),
       setTtsLanguageOverride: vi.fn(),
       setLanguage: mockSetLanguage,
+      stopAISpeaking: mockStopAISpeaking,
     };
   },
 }));
@@ -72,6 +76,7 @@ function renderDebateRoom() {
 describe('DebateRoomPage topbar controls and end-debate score display', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockHookIsAISpeaking = false;
     latestOnEvent = null;
     Element.prototype.scrollIntoView = vi.fn();
     mockApiGet.mockResolvedValue({
@@ -194,5 +199,58 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
     expect(screen.getByText(/Debate Summary/i)).toBeInTheDocument();
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(screen.getByText('Debate ended early.')).toBeInTheDocument();
+  });
+
+  it('keeps mic button clickable to interrupt TTS after ai_turn_complete and exposes Stop AI Voice', async () => {
+    mockHookIsAISpeaking = true;
+    renderDebateRoom();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Tap to Speak/i })).toBeInTheDocument();
+    });
+
+    act(() => {
+      latestOnEvent('ai_text_chunk', { text: 'First point. Second point.', turnId: 't-1' });
+      latestOnEvent('ai_turn_complete', {
+        fullText: 'First point. Second point.',
+        round: 2,
+        turnId: 't-1',
+      });
+    });
+
+    const micBtn = screen.getByRole('button', { name: /Tap to Speak/i });
+    expect(micBtn).toBeEnabled();
+    expect(screen.getByText(/Tap to Interrupt & Speak/i)).toBeInTheDocument();
+
+    const stopVoiceBtn = screen.getByRole('button', { name: /Stop AI Voice/i });
+    fireEvent.click(stopVoiceBtn);
+    expect(mockStopAISpeaking).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(micBtn);
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers back to user_turn after 60s timeout if ai_turn_complete never arrives', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderDebateRoom();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Tap to Speak/i })).toBeInTheDocument();
+    });
+
+    act(() => {
+      latestOnEvent('ai_thinking', { language: 'en' });
+      latestOnEvent('ai_text_chunk', { text: 'Partial AI response...', turnId: 't-stuck' });
+    });
+
+    expect(screen.getByRole('button', { name: /Tap to Speak/i })).toBeDisabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+
+    expect(mockStopAISpeaking).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Tap to Speak/i })).toBeEnabled();
+    expect(mockToast.error).toHaveBeenCalledWith('AI response timed out. You can speak or type again.');
   });
 });

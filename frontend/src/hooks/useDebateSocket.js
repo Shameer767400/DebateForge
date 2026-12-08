@@ -54,6 +54,7 @@ function collapseConsecutiveRepeats(text) {
  *   endDebate:      () => void,
  *   liveTranscript: string,
  *   isAISpeaking:   boolean,
+ *   stopAISpeaking: () => void,
  *   audioSupported: boolean,
  * }}
  */
@@ -75,7 +76,12 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
   const audioCtxRef      = useRef(null);   // AudioContext
   const audioQueueRef    = useRef([]);     // Not used for Web Speech API, but keeping for reference or future use
   const sentenceBufRef   = useRef('');     // Buffer for incoming text chunks
-  const isPlayingRef     = useRef(false);  // guard against concurrent plays
+  const ttsQueueRef      = useRef([]);     // Managed serial queue of <=135 char speech chunks
+  const ttsActiveRef     = useRef(false);  // true while a Web Speech utterance is active
+  const ttsGenerationRef = useRef(0);      // incremented on cancel so stale handlers no-op
+  const ttsWatchdogRef   = useRef(null);   // per-utterance hang recovery timer
+  const ttsKeepaliveRef  = useRef(null);   // Chromium pause/resume keepalive interval
+  const lastTtsCancelAtRef = useRef(0);    // tracks recent synth.cancel() to avoid Chrome drop-bug
   const isRecordingRef   = useRef(false);  // track if a recording is actually active
   const usedMediaRecorderRef = useRef(false); // true when this recording session used MediaRecorder
   const detectedLanguageRef  = useRef(preferredLang || 'en'); // updated on transcript_final
@@ -91,7 +97,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
   const spokenUpToRef = useRef(0); // how many chars of AI text we've already spoken (prevent double-flush)
   const shouldKeepRecognizingRef = useRef(false);
   const debateJoinedRef = useRef(false); // true once 'debate_joined' is received — prevents set_language race
-  const chunksSpokenRef = useRef(false); // true if any ai_text_chunk was spoken as TTS — prevents double-speak on ai_turn_complete
+  const chunksSpokenRef = useRef(false); // true if any ai_text_chunk had spoken content — prevents double-speak on ai_turn_complete
 
   /* keep refs fresh without re-running socket effect */
   useEffect(() => { onEventRef.current = onEvent; }, [onEvent]);
@@ -163,26 +169,69 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     const target = normalizeLangIso(targetIso);
     if (!Array.isArray(voices) || voices.length === 0) return null;
 
-    // Prefer exact voice.lang match
-    let v = voices.find((x) => normalizeLangIso(x.lang) === target);
-    if (v) return v;
+    // Prefer local OS voices (localService) over remote network voices because
+    // Chrome's remote Google voices frequently stall after ~15s (~2 lines).
+    return (
+      voices.find((x) => x.localService && normalizeLangIso(x.lang) === target) ||
+      voices.find((x) => normalizeLangIso(x.lang) === target) ||
+      voices.find((x) => x.localService && normalizeLangIso(x.lang).startsWith(target)) ||
+      voices.find((x) => normalizeLangIso(x.lang).startsWith(target)) ||
+      voices.find((x) => x.localService && (x.lang || '').toLowerCase().startsWith(target)) ||
+      voices.find((x) => (x.lang || '').toLowerCase().startsWith(target)) ||
+      null
+    );
+  }
 
-    // Prefer prefix match (e.g. pt-BR starts with pt)
-    v = voices.find((x) => normalizeLangIso(x.lang).startsWith(target));
-    if (v) return v;
+  /** Strip Ollama meta-commentary parentheticals/markdown and clean text for TTS */
+  function sanitizeTTSText(raw) {
+    return String(raw || '')
+      .replace(/\([^)]{0,200}\)/g, '')   // remove (Note: ...) style asides
+      .replace(/\[[^\]]{0,200}\]/g, '')   // remove [Note: ...] style asides
+      .replace(/[*_`#>~]+/g, ' ')         // strip markdown symbols so TTS reads smoothly
+      .replace(/\s{2,}/g, ' ')            // collapse multiple spaces
+      .trim();
+  }
 
-    // Fallback: any voice in same language family prefix
-    v = voices.find((x) => (x.lang || '').toLowerCase().startsWith(target));
-    if (v) return v;
+  /** Split text into <= maxLen chunks at sentence/clause boundaries so Chrome never hits its 15s cutoff. */
+  function splitSpeechChunks(text, maxLen = 135) {
+    const cleaned = sanitizeTTSText(text);
+    if (!cleaned) return [];
 
-    return null;
+    const sentenceParts = cleaned.match(/[^.!?]+(?:[.!?]+|$)/g) || [cleaned];
+    const chunks = [];
+
+    for (const rawPart of sentenceParts) {
+      let rest = rawPart.trim();
+      while (rest.length > maxLen) {
+        const minBreak = Math.floor(maxLen * 0.45);
+        const slice = rest.slice(0, maxLen + 1);
+        let splitIdx = -1;
+        for (const sep of ['; ', ': ', ', ', ' — ', ' - ']) {
+          const idx = slice.lastIndexOf(sep);
+          if (idx >= minBreak) {
+            splitIdx = Math.max(splitIdx, idx + sep.length);
+          }
+        }
+        if (splitIdx < minBreak) {
+          const spaceIdx = slice.lastIndexOf(' ');
+          splitIdx = spaceIdx >= minBreak ? spaceIdx : maxLen;
+        }
+        const piece = rest.slice(0, splitIdx).trim();
+        if (piece) chunks.push(piece);
+        rest = rest.slice(splitIdx).trim();
+      }
+      if (rest) chunks.push(rest);
+    }
+
+    return chunks;
   }
 
   /* Warm up voices for Chrome/Safari */
   useEffect(() => {
-    const synth = window.speechSynthesis;
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    if (!synth) return;
     const updateVoices = () => {
-      const voices = synth.getVoices().filter(v => v.lang);
+      const voices = (synth.getVoices?.() || []).filter((v) => v.lang);
       setAvailableVoices(voices);
     };
 
@@ -192,17 +241,80 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     updateVoices();
   }, []);
 
-  /** Speak a single sentence using Web Speech API */
-  const speakSentence = useCallback((text) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
+  const clearTTSTimers = useCallback(() => {
+    if (ttsWatchdogRef.current) {
+      clearTimeout(ttsWatchdogRef.current);
+      ttsWatchdogRef.current = null;
+    }
+    if (ttsKeepaliveRef.current) {
+      clearInterval(ttsKeepaliveRef.current);
+      ttsKeepaliveRef.current = null;
+    }
+  }, []);
 
-    if (!voiceEnabledRef.current) return;
+  const stopAllTTS = useCallback(() => {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    const wasBusy = Boolean(ttsActiveRef.current || synth?.speaking || synth?.pending);
+    ttsGenerationRef.current += 1;
+    ttsQueueRef.current = [];
+    ttsActiveRef.current = false;
+    sentenceBufRef.current = '';
+    spokenUpToRef.current = 0;
+    chunksSpokenRef.current = false;
+    clearTTSTimers();
+    if (synth) {
+      try {
+        synth.cancel();
+        if (wasBusy) {
+          lastTtsCancelAtRef.current = Date.now();
+        }
+      } catch { /* ignore */ }
+    }
+    setIsAISpeaking(false);
+  }, [clearTTSTimers]);
 
-    const synth = window.speechSynthesis;
-    const utterance = new SpeechSynthesisUtterance(trimmed);
-    
-    const voices = synth.getVoices();
+  const pumpTTSQueue = useCallback(() => {
+    if (!voiceEnabledRef.current) {
+      stopAllTTS();
+      return;
+    }
+    if (ttsActiveRef.current) return;
+
+    const nextText = ttsQueueRef.current[0];
+    if (!nextText) {
+      clearTTSTimers();
+      setIsAISpeaking(false);
+      return;
+    }
+
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    const UtteranceCtor = typeof window !== 'undefined' ? window.SpeechSynthesisUtterance : null;
+    if (!synth || !UtteranceCtor) {
+      ttsQueueRef.current = [];
+      clearTTSTimers();
+      setIsAISpeaking(false);
+      return;
+    }
+
+    // Chrome/Safari often drops an utterance spoken synchronously right after cancel().
+    const elapsedSinceCancel = Date.now() - lastTtsCancelAtRef.current;
+    if (elapsedSinceCancel < 60) {
+      const delayGen = ttsGenerationRef.current;
+      setIsAISpeaking(true);
+      setTimeout(() => {
+        if (delayGen !== ttsGenerationRef.current) return;
+        pumpTTSQueue();
+      }, 65 - elapsedSinceCancel);
+      return;
+    }
+
+    ttsQueueRef.current.shift();
+    ttsActiveRef.current = true;
+    setIsAISpeaking(true);
+
+    const currentGen = ttsGenerationRef.current;
+    const utterance = new UtteranceCtor(nextText);
+    const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
 
     const detectedLangIso = normalizeLangIso(detectedLanguageRef.current);
     const overrideLangIso = ttsLanguageOverrideRef.current !== 'auto'
@@ -219,55 +331,99 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     if (!preferredVoice) {
       preferredVoice = pickVoiceForLang(voices, langIso);
     }
-    // Last resort: use any voice if none match.
-    preferredVoice = preferredVoice || voices[0] || null;
+    preferredVoice = preferredVoice || voices.find((v) => v.localService) || voices[0] || null;
     if (preferredVoice) utterance.voice = preferredVoice;
 
-    utterance.rate = 1.0; 
+    utterance.rate = 1.0;
     utterance.pitch = 1.0;
     utterance.volume = 1.0;
 
-    utterance.onstart = () => setIsAISpeaking(true);
-    utterance.onend = () => {
-      if (!synth.speaking) setIsAISpeaking(false);
+    let settled = false;
+    const finishUtterance = () => {
+      if (settled || currentGen !== ttsGenerationRef.current) return;
+      settled = true;
+      clearTTSTimers();
+      ttsActiveRef.current = false;
+      pumpTTSQueue();
     };
-    utterance.onerror = (e) => console.error('[TTS Error]:', e);
 
-    // Safari/Chrome bug: sometimes the speech queue gets invisibly stuck.
-    // If we are starting a fresh response, we should probably ensure the queue is clear,
-    // but clearing here would cancel the previous sentence of the SAME response.
-    // Calling resume() un-sticks the audio context without dropping sentences.
-    synth.resume();
-    if (process.env.NODE_ENV === 'development') {
-      console.log(`[TTS] Speaking (${preferredVoice?.name || 'default'} / ${langIso})`);
+    utterance.onend = finishUtterance;
+    utterance.onerror = (e) => {
+      console.error('[TTS Error]:', e);
+      finishUtterance();
+    };
+
+    // Desktop Chromium keepalive nudge so speechSynthesis doesn't silently pause
+    const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile && typeof synth.pause === 'function' && typeof synth.resume === 'function') {
+      ttsKeepaliveRef.current = setInterval(() => {
+        if (currentGen !== ttsGenerationRef.current) return;
+        try {
+          if (synth.speaking && !synth.paused) {
+            synth.pause();
+            synth.resume();
+          }
+        } catch { /* ignore */ }
+      }, 9000);
     }
-    synth.speak(utterance);
-  }, []);
 
-  /** Strip Ollama meta-commentary parentheticals and clean text for TTS */
-  function sanitizeTTSText(raw) {
-    return raw
-      .replace(/\([^)]{0,200}\)/g, '')   // remove (Note: ...) style asides
-      .replace(/\[[^\]]{0,200}\]/g, '')   // remove [Note: ...] style asides
-      .replace(/\s{2,}/g, ' ')            // collapse multiple spaces
-      .trim();
-  }
+    // Hard failsafe watchdog: if the browser hangs mid-utterance and never fires onend/onerror,
+    // cancel the stuck utterance and either continue to remaining chunks or unlock the mic.
+    const maxWaitMs = Math.max(9000, Math.min(20000, nextText.length * 140));
+    ttsWatchdogRef.current = setTimeout(() => {
+      if (settled || currentGen !== ttsGenerationRef.current) return;
+      console.warn('[TTS Watchdog] Utterance timed out; recovering queue');
+      try {
+        synth.cancel();
+        lastTtsCancelAtRef.current = Date.now();
+      } catch { /* ignore */ }
+      finishUtterance();
+    }, maxWaitMs);
+
+    try {
+      if (synth.paused && typeof synth.resume === 'function') {
+        synth.resume();
+      }
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`[TTS] Speaking chunk (${preferredVoice?.name || 'default'} / ${langIso}): ${nextText.length} chars`);
+      }
+      synth.speak(utterance);
+    } catch (err) {
+      console.error('[TTS speak failed]:', err);
+      finishUtterance();
+    }
+  }, [clearTTSTimers, stopAllTTS]);
+
+  const enqueueSpeechText = useCallback((text) => {
+    if (!voiceEnabledRef.current) return;
+    const chunks = splitSpeechChunks(text, 135);
+    if (chunks.length === 0) return;
+    ttsQueueRef.current.push(...chunks);
+    pumpTTSQueue();
+  }, [pumpTTSQueue]);
 
   const handleAiTextChunk = useCallback((text) => {
+    if (!text) return;
     sentenceBufRef.current += text;
 
-    // Match complete sentences ending in . ! or ? followed by whitespace or end
-    const sentences = sentenceBufRef.current.match(/[^.!?]+[.!?](\s|$)/g);
-
-    if (sentences) {
-      sentences.forEach(s => {
-        const cleaned = sanitizeTTSText(s);
-        if (cleaned) speakSentence(cleaned);
-      });
-      // Remove spoken portion from buffer
-      sentenceBufRef.current = sentenceBufRef.current.slice(sentences.join('').length);
+    const sentenceEndRe = /[.!?]+(?=\s|$)/g;
+    let consumedEnd = 0;
+    let match;
+    while ((match = sentenceEndRe.exec(sentenceBufRef.current)) !== null) {
+      const endIdx = match.index + match[0].length;
+      const nextChar = sentenceBufRef.current[endIdx];
+      const fullEnd = nextChar && /\s/.test(nextChar) ? endIdx + 1 : endIdx;
+      const sentence = sentenceBufRef.current.slice(consumedEnd, fullEnd);
+      consumedEnd = fullEnd;
+      if (sentence.trim()) {
+        enqueueSpeechText(sentence);
+      }
     }
-  }, [speakSentence]);
+
+    if (consumedEnd > 0) {
+      sentenceBufRef.current = sentenceBufRef.current.slice(consumedEnd);
+    }
+  }, [enqueueSpeechText]);
 
   /* ─────────────────────────────────────────────
      Socket setup / teardown
@@ -313,11 +469,13 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
         console.log('[useDebateSocket] disconnected:', reason);
       }
       setConnected(false);
+      stopAllTTS();
     });
 
     socket.on('connect_error', (err) => {
       console.error('[useDebateSocket] connect_error:', err?.message || err);
       setConnected(false);
+      stopAllTTS();
       onEventRef.current?.('error', {
         message: `Socket connection failed: ${err?.message || 'unknown error'}`,
       });
@@ -329,8 +487,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
         if (event === 'debate_ended' || event === 'judge_verdict') {
           isRecordingRef.current = false;
           shouldKeepRecognizingRef.current = false;
-          try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
-          setIsAISpeaking(false);
+          stopAllTTS();
           if (recognitionRef.current) {
             try { recognitionRef.current.abort(); } catch { /* ignore */ }
             recognitionRef.current = null;
@@ -351,16 +508,14 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
         /* Browser-based TTS — speak incoming text chunks as sentences form */
         if (event === 'ai_thinking') {
           // New AI turn starting — reset buffer and cancel any queued speech
-          sentenceBufRef.current = '';
-          spokenUpToRef.current = 0;
-          chunksSpokenRef.current = false;
-          try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+          stopAllTTS();
         }
 
         if (event === 'ai_text_chunk') {
           // Skip placeholder dots — they are not real AI text
-          if (!data.isPlaceholder) {
-            handleAiTextChunk(data.text ?? data.chunk ?? '');
+          const chunkText = data.text ?? data.chunk ?? '';
+          if (!data.isPlaceholder && chunkText.trim()) {
+            handleAiTextChunk(chunkText);
             chunksSpokenRef.current = true;
           }
         }
@@ -368,22 +523,16 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
         /* Flush any remaining text when the turn is done.
            For non-English debates, the sentence buffer is empty (raw chunks
            were suppressed). In that case, speak the full translated text.
-           IMPORTANT: Only speak fullText if we HAVEN'T already spoken chunks.
-           Otherwise the entire response gets spoken twice — once during
-           streaming and once here. */
+           IMPORTANT: Only speak fullText if we HAVEN'T already spoken chunks. */
         if (event === 'ai_turn_complete') {
           if (data?.detectedLanguage) {
             detectedLanguageRef.current = data.detectedLanguage;
           }
-          const remaining = sanitizeTTSText(sentenceBufRef.current);
-          if (remaining) {
-            // Flush the leftover sentence buffer (partial sentence not yet spoken)
-            speakSentence(remaining);
+          const remaining = sentenceBufRef.current;
+          if (remaining && remaining.trim()) {
+            enqueueSpeechText(remaining);
           } else if (data?.fullText && !chunksSpokenRef.current) {
-            // Non-English debate: speak the complete translated text
-            // ONLY if we haven't already spoken any chunks (to prevent double-speaking)
-            const fullClean = sanitizeTTSText(data.fullText);
-            if (fullClean) speakSentence(fullClean);
+            enqueueSpeechText(data.fullText);
           }
           sentenceBufRef.current = '';
           spokenUpToRef.current = 0;
@@ -392,6 +541,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
 
         /* Propagate every event to caller (debounce errors) */
         if (event === 'error') {
+          stopAllTTS();
           const now = Date.now();
           if (now - lastErrorTimeRef.current < 3000) return; // suppress flood
           lastErrorTimeRef.current = now;
@@ -405,8 +555,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
       socketRef.current = null;
       setConnected(false);
       debateJoinedRef.current = false;
-      // Cancel any ongoing TTS when the socket is torn down
-      try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+      stopAllTTS();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debateId]);
@@ -416,9 +565,14 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
   ───────────────────────────────────────────── */
 
   /** Sets up Web Speech API for live transcript. Safe if not supported. */
-  const startSpeechRecognition = useCallback(() => {
+  const startSpeechRecognition = useCallback((baseText = '') => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return;
+
+    if (recognitionRef.current) {
+      try { recognitionRef.current.abort(); } catch { /* ignore */ }
+      recognitionRef.current = null;
+    }
 
     const recognition       = new SR();
     recognition.continuous      = true;
@@ -427,12 +581,23 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
       recognition.lang = speechRecognitionLangFromIso(preferredLangRef.current);
     }
 
+    let sessionFinal = baseText ? `${baseText.trim()} ` : '';
+
     recognition.onresult = (e) => {
-      const transcript = Array.from(e.results)
-        .map((r) => r[0].transcript)
-        .join('');
-      setLiveTranscript(transcript);
-      liveTranscriptRef.current = transcript;
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i += 1) {
+        const result = e.results[i];
+        const chunk = result[0]?.transcript || '';
+        if (result.isFinal) {
+          sessionFinal += `${chunk.trim()} `;
+        } else {
+          interim += chunk;
+        }
+      }
+      const rawDisplay = `${sessionFinal}${interim}`.trim();
+      const display = collapseConsecutiveRepeats(rawDisplay);
+      setLiveTranscript(display);
+      liveTranscriptRef.current = display;
     };
 
     recognition.onerror = (e) => {
@@ -450,15 +615,23 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     recognition.onend = () => {
       recognitionRef.current = null;
       if (!shouldKeepRecognizingRef.current || !isRecordingRef.current) return;
-      try {
-        startSpeechRecognition();
-      } catch (err) {
-        console.warn('[SpeechRecognition restart failed]:', err);
-      }
+      const preserved = liveTranscriptRef.current || '';
+      setTimeout(() => {
+        if (!shouldKeepRecognizingRef.current || !isRecordingRef.current) return;
+        try {
+          startSpeechRecognition(preserved);
+        } catch (err) {
+          console.warn('[SpeechRecognition restart failed]:', err);
+        }
+      }, 150);
     };
 
-    recognition.start();
-    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      recognitionRef.current = recognition;
+    } catch (err) {
+      console.warn('[SpeechRecognition start failed]:', err);
+    }
   }, []);
 
   /** PRIMARY path: MediaRecorder + parallel SpeechRecognition */
@@ -617,7 +790,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     // so calling it here too would create duplicate SpeechRecognition instances.
     try {
       shouldKeepRecognizingRef.current = true;
-      try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+      stopAllTTS();
 
       /* On mobile, resume AudioContext on user gesture (required by iOS/Android) */
       if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
@@ -705,13 +878,14 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
         });
       }
     }
-  }, [startRecordingWithMediaRecorder, startRecordingFallback]);
+  }, [startRecordingWithMediaRecorder, startRecordingFallback, stopAllTTS]);
 
   /** Send a typed text argument via the transcript_direct event */
   const sendText = useCallback((text) => {
     if (!text?.trim() || !socketRef.current) return;
+    stopAllTTS();
     socketRef.current.emit('transcript_direct', { debateId, text: text.trim() });
-  }, [debateId]);
+  }, [debateId, stopAllTTS]);
 
   const stopRecording = useCallback(() => {
     /* Only emit audio_end if a recording was actually active */
@@ -720,8 +894,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     shouldKeepRecognizingRef.current = false;
 
     // Cancel any ongoing AI TTS so it doesn't play over the user's next turn
-    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
-    setIsAISpeaking(false);
+    stopAllTTS();
 
     const recorder = mediaRecRef.current;
     const finalTranscript = liveTranscriptRef.current?.trim();
@@ -732,7 +905,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
 
     /* Stop speech recognition and send the final text directly */
     if (recognitionRef.current) {
-      recognitionRef.current.stop();
+      try { recognitionRef.current.stop(); } catch { /* ignore */ }
       recognitionRef.current = null;
     }
 
@@ -747,7 +920,15 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
           mimeType: recorder.mimeType || 'audio/webm',
         });
       };
-      recorder.stop();
+      try {
+        recorder.stop();
+      } catch {
+        socketRef.current?.emit('audio_end', {
+          debateId,
+          transcriptFallback: finalTranscript || '',
+          mimeType: recorder.mimeType || 'audio/webm',
+        });
+      }
       mediaRecRef.current = null;
       setLiveTranscript('');
       liveTranscriptRef.current = '';
@@ -771,21 +952,17 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
       liveTranscriptRef.current = '';
     }, 400);
 
-  }, [debateId, sendText]);
+  }, [debateId, sendText, stopAllTTS]);
 
   const endDebate = useCallback(() => {
     // Cancel all TTS playback immediately when ending the debate
-    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
-    setIsAISpeaking(false);
-    sentenceBufRef.current = '';
-    spokenUpToRef.current = 0;
-    chunksSpokenRef.current = false;
+    stopAllTTS();
     if (!socketRef.current?.connected) {
       return false;
     }
     socketRef.current.emit('end_debate', { debateId, tzOffsetMinutes: tzOffsetMinutesRef.current });
     return true;
-  }, [debateId]);
+  }, [debateId, stopAllTTS]);
 
   /** Notify server of language change mid-debate */
   const setLanguage = useCallback((lang) => {
@@ -807,8 +984,12 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
 
   /** Allow callers to toggle voice output without forcing a socket reconnect. */
   const setVoiceEnabled = useCallback((enabled) => {
-    voiceEnabledRef.current = !!enabled;
-  }, []);
+    const isOn = !!enabled;
+    voiceEnabledRef.current = isOn;
+    if (!isOn) {
+      stopAllTTS();
+    }
+  }, [stopAllTTS]);
 
   /** Allow callers to override detected TTS language (iso639-1 code or 'auto'). */
   const setTtsLanguageOverride = useCallback((langOrAuto) => {
@@ -822,13 +1003,11 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     return () => {
       mediaRecRef.current?.state !== 'inactive' && mediaRecRef.current?.stop();
       streamRef.current?.getTracks().forEach((t) => t.stop());
-      recognitionRef.current?.stop();
-      audioCtxRef.current?.close();
-      audioQueueRef.current = [];
-      // Cancel all TTS on unmount to prevent orphaned speech playback
-      try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+      try { recognitionRef.current?.stop(); } catch { /* ignore */ }
+      try { audioCtxRef.current?.close(); } catch { /* ignore */ }
+      stopAllTTS();
     };
-  }, []);
+  }, [stopAllTTS]);
 
   return {
     connected,
@@ -840,6 +1019,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     setLanguage,
     setVoiceEnabled,
     setTtsLanguageOverride,
+    stopAISpeaking: stopAllTTS,
     liveTranscript,
     isAISpeaking,
     audioSupported,
