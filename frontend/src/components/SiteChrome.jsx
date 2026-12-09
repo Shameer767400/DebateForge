@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { PanelLeft, Search, X } from './NavIcons';
 import CopyButton from './CopyButton';
 import ThemeToggle from './ThemeToggle';
 import SiteSearchModal from './SiteSearchModal';
+import { useMobileNav } from '../context/MobileNavContext';
 import './SiteChrome.css';
 
 const CONSENT_KEY = 'df_cookie_consent';
@@ -18,13 +20,31 @@ const SUPPORT_TOPICS = [
 
 /**
  * Sticky sub-navigation bar for secondary public pages (Pricing, About, GD Topics, Legal, Feedback).
+ * Integrates Push-over Drawer trigger & Collapsing Title on mobile viewports.
  */
 export function StickySubNav({ backTo = '/', backLabel = '← Back', onOpenSearch }) {
   const navigate = useNavigate();
+  const mobileNav = useMobileNav();
+  const isCollapsed = Boolean(mobileNav?.isTitleCollapsed);
 
   return (
-    <div className="df-sticky-subnav" data-testid="sticky-subnav">
+    <div
+      className={`df-sticky-subnav ${isCollapsed ? 'df-sticky-subnav--collapsed' : ''}`}
+      data-testid="sticky-subnav"
+    >
       <div className="df-sticky-subnav-left">
+        {mobileNav && (
+          <button
+            type="button"
+            className="df-subnav-drawer-btn"
+            onClick={mobileNav.toggleDrawer}
+            aria-label={mobileNav.drawerOpen ? 'Close navigation drawer' : 'Open navigation drawer'}
+            aria-expanded={mobileNav.drawerOpen}
+            data-testid="subnav-drawer-toggle"
+          >
+            {mobileNav.drawerOpen ? <X size={17} strokeWidth={1.85} /> : <PanelLeft size={17} strokeWidth={1.85} />}
+          </button>
+        )}
         <button
           type="button"
           className="df-cookie-btn"
@@ -35,6 +55,7 @@ export function StickySubNav({ backTo = '/', backLabel = '← Back', onOpenSearc
         </button>
         <Link
           to="/"
+          className={`df-subnav-brand ${isCollapsed ? 'df-subnav-brand--collapsed' : ''}`}
           style={{
             fontWeight: 800,
             fontSize: '0.88rem',
@@ -48,6 +69,14 @@ export function StickySubNav({ backTo = '/', backLabel = '← Back', onOpenSearc
           <span aria-hidden="true">⚔</span>
           <span>DebateForge</span>
         </Link>
+        {mobileNav?.routeTitle && (
+          <span
+            className={`df-subnav-collapsed-title ${isCollapsed ? 'df-subnav-collapsed-title--visible' : ''}`}
+            data-testid="subnav-collapsing-title"
+          >
+            {mobileNav.routeTitle}
+          </span>
+        )}
       </div>
 
       <div className="df-sticky-subnav-right">
@@ -58,7 +87,7 @@ export function StickySubNav({ backTo = '/', backLabel = '← Back', onOpenSearc
             onClick={onOpenSearch}
             aria-label="Search site"
           >
-            <span aria-hidden="true">🔍</span>
+            <Search size={14} strokeWidth={1.9} aria-hidden="true" />
             <span>Search</span>
           </button>
         )}

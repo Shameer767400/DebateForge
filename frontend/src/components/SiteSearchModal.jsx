@@ -90,7 +90,7 @@ export default function SiteSearchModal({ isOpen, onClose, initialQuery = '' }) 
 
   return (
     <div
-      className="df-modal-backdrop"
+      className="df-modal-backdrop df-modal-backdrop--search"
       role="presentation"
       onClick={onClose}
       data-testid="site-search-backdrop"

@@ -107,6 +107,16 @@
   flex-wrap: wrap;
 }
 
+.df-subnav-drawer-btn,
+.df-subnav-collapsed-title {
+  display: none;
+}
+
+.df-sticky-subnav--collapsed {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
 /* ── 18. Last Updated Badge ── */
 .df-last-updated {
   display: inline-flex;
@@ -669,22 +679,78 @@ button.df-contact-row:hover {
   line-height: 1.65;
 }
 
-/* ── Mobile positioning above BottomNav (72px) ── */
+/* ── Mobile positioning above floating BottomNav dock + bottom-anchored Search (#6 & #9) ── */
 @media (max-width: 768px) {
   .df-floating-dock {
     right: 12px;
-    bottom: 80px;
+    bottom: 84px;
   }
 
   .df-cookie-banner {
     left: 12px;
     right: 12px;
     width: auto;
-    bottom: 80px;
+    bottom: 84px;
   }
 
   .df-sticky-subnav {
     padding: 10px 14px;
+  }
+
+  .df-subnav-drawer-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .df-subnav-brand--collapsed {
+    display: none !important;
+  }
+
+  .df-subnav-collapsed-title {
+    display: inline-block;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+
+  .df-subnav-collapsed-title--visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* 6. Search at the bottom on mobile */
+  .df-modal-backdrop--search {
+    align-items: flex-end;
+    padding: 16px 10px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .df-modal-backdrop--search .df-search-modal {
+    display: flex;
+    flex-direction: column-reverse;
+    border-radius: 20px;
+    max-height: min(76vh, 520px);
+  }
+
+  .df-modal-backdrop--search .df-search-input-row {
+    border-bottom: none;
+    border-top: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+    background: rgba(255, 255, 255, 0.03);
   }
 
   .df-search-kbd {
@@ -695,7 +761,7 @@ button.df-contact-row:hover {
 @media (max-width: 480px) {
   .df-floating-dock {
     right: 10px;
-    bottom: 76px;
+    bottom: 80px;
     gap: 6px;
   }
 

@@ -1,0 +1,445 @@
+/* ════════════════════════════════════════════════════════════
+   Mobile Navigation Shell:
+   - #7 Push-over Drawer
+   - #9 Collapsing Title Top Bar
+   - #4 & #10 Swipe Gestures & Transition Motion
+   ════════════════════════════════════════════════════════════ */
+
+.df-shell-root {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: clip;
+}
+
+.df-push-drawer {
+  display: none;
+}
+
+.df-mobile-topbar {
+  display: none;
+}
+
+.df-swipe-pill {
+  display: none;
+}
+
+.df-shell-stage {
+  min-height: 100vh;
+  position: relative;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.28s ease;
+}
+
+@media (max-width: 768px) {
+  .df-shell-root--drawer-open {
+    overflow: hidden;
+    height: 100vh;
+    background: #07070c;
+  }
+
+  .df-push-drawer {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(82vw, 296px);
+    z-index: 9400;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    background: #0e0f16;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    transform: translateX(-104%);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .df-push-drawer--open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .df-shell-stage--pushed {
+    will-change: transform;
+    transform: translateX(min(82vw, 296px)) scale(0.96);
+    transform-origin: left center;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Hide redundant desktop page top-link rows when MobileTopBar + BottomNav handle mobile nav */
+  .lb-nav,
+  .history-nav {
+    display: none;
+  }
+
+  .prof-nav .retro-back-link,
+  .prof-nav .prof-nav-link {
+    display: none;
+  }
+
+  .lobby,
+  .dash,
+  .prof-page,
+  .history-container {
+    padding-bottom: 96px !important;
+  }
+
+  .df-drawer-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 9300;
+    background: rgba(5, 6, 10, 0.48);
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    backdrop-filter: blur(2px);
+  }
+
+  .df-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .df-drawer-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-primary);
+    font-weight: 700;
+    font-size: 0.96rem;
+    text-decoration: none;
+  }
+
+  .df-drawer-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .df-drawer-user {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+  }
+
+  .df-drawer-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: rgba(0, 255, 135, 0.14);
+    border: 1px solid rgba(0, 255, 135, 0.35);
+    color: var(--accent-user, #00ff87);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.9rem;
+    flex-shrink: 0;
+  }
+
+  .df-drawer-user-meta {
+    min-width: 0;
+  }
+
+  .df-drawer-username {
+    color: var(--text-primary);
+    font-size: 0.88rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .df-drawer-elo {
+    color: var(--text-secondary);
+    font-size: 0.74rem;
+    font-family: var(--font-ui, monospace);
+  }
+
+  .df-drawer-scroll {
+    flex: 1;
+    overflow-y: auto;
+    margin-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .df-drawer-section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .df-drawer-section-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 0 10px 4px;
+  }
+
+  .df-drawer-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 10px;
+    color: var(--text-secondary);
+    font-size: 0.86rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .df-drawer-link--active {
+    background: rgba(0, 255, 135, 0.12);
+    color: var(--accent-user, #00ff87);
+  }
+
+  .df-drawer-footer {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .df-drawer-action-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text-primary);
+    font-size: 0.84rem;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .df-drawer-action-btn--danger {
+    color: var(--accent-ai, #ff3366);
+    border-color: rgba(255, 51, 102, 0.22);
+  }
+
+  .df-drawer-theme-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+  }
+
+  /* ── 9. Collapsing Title Mobile Top Bar ── */
+  .df-mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 8100;
+    height: 54px;
+    padding: env(safe-area-inset-top, 0px) 12px 0;
+    background: rgba(10, 10, 15, 0.65);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border-bottom: 1px solid transparent;
+    transition: height 0.22s ease, background 0.22s ease, border-color 0.22s ease;
+  }
+
+  .df-mobile-topbar--collapsed {
+    height: 46px;
+    background: rgba(10, 10, 15, 0.9);
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .df-mobile-topbar-left,
+  .df-mobile-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 76px;
+  }
+
+  .df-mobile-topbar-right {
+    justify-content: flex-end;
+  }
+
+  .df-topbar-icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.16s ease, background 0.16s ease;
+  }
+
+  .df-topbar-icon-btn:active {
+    transform: scale(0.92);
+  }
+
+  .df-mobile-topbar-center {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .df-topbar-brand,
+  .df-topbar-collapsed-title {
+    position: absolute;
+    left: 0;
+    right: 0;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 6px;
+    transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .df-topbar-brand {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    opacity: 0.85;
+    transform: translateY(0);
+  }
+
+  .df-topbar-brand--hidden {
+    opacity: 0;
+    transform: translateY(-8px);
+    pointer-events: none;
+  }
+
+  .df-topbar-collapsed-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+  }
+
+  .df-topbar-collapsed-title--visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Smooth large page title collapse in sync with scroll progress (--df-title-collapse: 0..1) */
+  .lobby-heading,
+  .dash-title,
+  .lb-title,
+  .history-title {
+    transform-origin: left center;
+    opacity: calc(1 - var(--df-title-collapse, 0) * 0.65);
+    transform: translateY(calc(var(--df-title-collapse, 0) * -6px)) scale(calc(1 - var(--df-title-collapse, 0) * 0.08));
+    transition: opacity 0.08s linear, transform 0.08s linear;
+  }
+
+  /* ── 4 & 10. Swipe feedback pill & directional transition ── */
+  .df-swipe-pill {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 9500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(16, 18, 28, 0.92);
+    border: 1px solid rgba(0, 255, 135, 0.35);
+    color: var(--text-primary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(12px);
+    pointer-events: none;
+  }
+
+  .df-swipe-pill--left {
+    left: 14px;
+  }
+
+  .df-swipe-pill--right {
+    right: 14px;
+  }
+
+  .df-shell-stage--enter-left {
+    animation: df-slide-in-left 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .df-shell-stage--enter-right,
+  .df-shell-stage--enter-back {
+    animation: df-slide-in-right 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes df-slide-in-left {
+    from {
+      opacity: 0.72;
+      transform: translateX(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes df-slide-in-right {
+    from {
+      opacity: 0.72;
+      transform: translateX(-24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-shell-stage,
+  .df-push-drawer,
+  .df-mobile-topbar,
+  .df-topbar-brand,
+  .df-topbar-collapsed-title {
+    transition: none !important;
+    animation: none !important;
+  }
+}

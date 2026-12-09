@@ -5,9 +5,11 @@ import PageLoader from './components/PageLoader';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastContainer from './components/ToastContainer';
 import SiteChrome from './components/SiteChrome';
+import MobileNavShell from './components/MobileNavShell';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { MobileNavProvider } from './context/MobileNavContext';
 import { captureUtmParams } from './utils/analytics';
 
 const LandingPage = lazy(() => import('./pages/LandingPage'));
@@ -60,14 +62,13 @@ function App() {
               <a href="#main-content" className="skip-to-content">
                 Skip to main content
               </a>
-              <RouteTracker />
-              <ToastContainer />
-              <BottomNav />
-              <SiteChrome />
-              <Analytics />
-              <PageLoader>
-                <main id="main-content" tabIndex={-1} style={{ outline: 'none' }}>
-                  <Suspense fallback={null}>
+              <MobileNavProvider>
+                <RouteTracker />
+                <ToastContainer />
+                <MobileNavShell>
+                  <PageLoader>
+                    <main id="main-content" tabIndex={-1} style={{ outline: 'none' }}>
+                      <Suspense fallback={null}>
                     <Routes>
                   <Route path="/" element={<LandingPage />} />
                   <Route path="/login" element={<LoginPage />} />
@@ -157,11 +158,16 @@ function App() {
                     <Route path="system" element={<AdminSystemPage />} />
                   </Route>
 
-                  <Route path="*" element={<NotFoundPage />} />
+                      <Route path="*" element={<NotFoundPage />} />
                     </Routes>
-                  </Suspense>
-                </main>
-              </PageLoader>
+                      </Suspense>
+                    </main>
+                  </PageLoader>
+                </MobileNavShell>
+                <BottomNav />
+                <SiteChrome />
+                <Analytics />
+              </MobileNavProvider>
             </BrowserRouter>
           </AuthProvider>
         </ToastProvider>
