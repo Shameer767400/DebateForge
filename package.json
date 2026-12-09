@@ -2,7 +2,7 @@
   "scripts": {
     "dev:frontend": "npm --prefix frontend start",
     "dev:backend": "npm --prefix backend run dev",
-    "dev": "npm run dev:backend & npm run dev:frontend",
+    "dev": "concurrently --kill-others --names backend,frontend \"npm run dev:backend\" \"npm run dev:frontend\"",
     "build:frontend": "npm --prefix frontend run build",
     "test:backend": "npm --prefix backend test"
   },
@@ -10,6 +10,7 @@
     "animejs": "^4.4.1"
   },
   "devDependencies": {
+    "concurrently": "^9.2.5",
     "playwright": "^1.65.2"
   }
 }
