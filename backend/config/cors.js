@@ -45,7 +45,10 @@ const ALLOWED_ORIGINS = Array.from(
   ])
 );
 
-// Optional scoped preview regex ONLY if explicitly configured for a specific Vercel project slug
+// Scoped strictly to this project + Vercel team slug ("hostel-meal-system") so deployment links work without allowing arbitrary *.vercel.app origins
+const TEAM_SCOPED_VERCEL_REGEX = /^https:\/\/debate-forge-(?:[a-z0-9]+-)*hostel-meal-system\.vercel\.app$/i;
+
+// Optional additional scoped preview regex ONLY if explicitly configured for a custom Vercel project slug
 const VERCEL_PROJECT_SLUG = (process.env.VERCEL_PROJECT_SLUG || '').trim();
 const SCOPED_VERCEL_REGEX = VERCEL_PROJECT_SLUG
   ? new RegExp(
@@ -60,6 +63,7 @@ const SCOPED_VERCEL_REGEX = VERCEL_PROJECT_SLUG
 function isOriginExplicitlyAllowed(origin) {
   if (!origin || typeof origin !== 'string' || origin === 'null') return false;
   if (ALLOWED_ORIGINS.includes(origin)) return true;
+  if (TEAM_SCOPED_VERCEL_REGEX.test(origin)) return true;
   if (SCOPED_VERCEL_REGEX && SCOPED_VERCEL_REGEX.test(origin)) return true;
   return false;
 }
