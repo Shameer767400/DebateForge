@@ -112,6 +112,14 @@ const userSchema = new Schema(
       type: Date,
       default: Date.now,
     },
+    consentAcceptedAt: {
+      type: Date,
+      default: null,
+    },
+    consentVersion: {
+      type: String,
+      default: null,
+    },
     lastActive: {
       type: Date,
       default: Date.now,

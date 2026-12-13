@@ -146,7 +146,11 @@ async function clearOtpAttempts(email) {
 ═══════════════════════════════════════════ */
 async function register(req, res) {
   try {
-    const { username, email, password } = req.body;
+    const { username, email, password, consentAccepted } = req.body;
+
+    if (consentAccepted === false) {
+      return res.status(400).json({ error: 'Please accept the Terms of Service and Privacy Policy to create an account.' });
+    }
 
     /* ── Honeypot: invisible fields that only bots fill ── */
     if (req.body.website || req.body.phone) {
@@ -202,6 +206,8 @@ async function register(req, res) {
       email: cleanEmail,
       passwordHash,
       emailVerified: false,
+      consentAcceptedAt: consentAccepted ? new Date() : null,
+      consentVersion: consentAccepted ? '2026-12' : null,
     });
 
     // Generate email verification OTP

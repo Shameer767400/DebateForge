@@ -149,13 +149,63 @@ export default function ProfilePage() {
     }
   };
 
-  /* ── Change Password ── */
+  /* ── Change Password & DPDP Privacy Controls ── */
   const [changingPassword, setChangingPassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [passwordMsg, setPasswordMsg] = useState({ type: '', text: '' });
   const [savingPassword, setSavingPassword] = useState(false);
+
+  const [exportingData, setExportingData] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleExportMyData = async () => {
+    setExportingData(true);
+    try {
+      const res = await api.get('/api/profile/export');
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `debateforge-my-data-${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Personal data export downloaded.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not export account data.');
+    } finally {
+      setExportingData(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+    setDeleteError('');
+    if (!deletePassword) {
+      setDeleteError('Please enter your current password to confirm account deletion.');
+      return;
+    }
+    if (!deleteConfirmed) {
+      setDeleteError('Please confirm that you understand this action is permanent.');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      await api.delete('/api/profile/account', { data: { currentPassword: deletePassword } });
+      toast.success('Your account and personal data have been permanently deleted.');
+      logout();
+      navigate('/', { replace: true });
+    } catch (err) {
+      setDeleteError(err.response?.data?.error || 'Failed to delete account.');
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
 
   const handleChangePassword = async () => {
     setPasswordMsg({ type: '', text: '' });
@@ -227,13 +277,22 @@ export default function ProfilePage() {
             <div className="prof-avatar-wrap">
               <div
                 className={`prof-avatar ${uploading ? 'prof-avatar--uploading' : ''}`}
+                role="button"
+                tabIndex={0}
+                aria-label="Upload or change profile picture"
                 onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 title="Click to change profile picture"
               >
                 {avatarUrl ? (
                   <img
                     src={`${API}${avatarUrl}`}
-                    alt="Profile"
+                    alt={`${profileUser?.username || 'Debater'} profile picture`}
                     className="prof-avatar-img"
                     crossOrigin="anonymous"
                   />
@@ -565,6 +624,110 @@ export default function ProfilePage() {
                 Feedback & Reviews →
               </Link>
             </div>
+          </section>
+
+          {/* ── Data & Privacy Rights (DPDP Act 2023) ── */}
+          <section className="prof-section" data-testid="profile-privacy-section">
+            <h2 className="prof-section-title">Data &amp; Privacy Rights (DPDP Act)</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', marginBottom: 14, lineHeight: 1.6 }}>
+              Under India’s Digital Personal Data Protection Act, you can export your stored data, update
+              cookie preferences, or permanently erase your account. Read our{' '}
+              <Link to="/privacy" className="prof-link">Privacy Policy</Link> or contact our{' '}
+              <Link to="/contact" className="prof-link">Grievance Officer</Link>.
+            </p>
+            <div className="prof-options">
+              <button
+                type="button"
+                className="prof-option-btn"
+                onClick={handleExportMyData}
+                disabled={exportingData}
+                data-testid="export-my-data-btn"
+              >
+                {exportingData ? 'Preparing JSON…' : 'Export My Data (JSON)'}
+              </button>
+              <button
+                type="button"
+                className="prof-option-btn"
+                onClick={() => window.dispatchEvent(new CustomEvent('df:open-cookie-settings'))}
+                data-testid="profile-cookie-settings-btn"
+              >
+                Cookie Preferences
+              </button>
+              <button
+                type="button"
+                className="prof-option-btn prof-option-btn--danger"
+                onClick={() => {
+                  setShowDeleteAccount((prev) => !prev);
+                  setDeleteError('');
+                }}
+                data-testid="toggle-delete-account-btn"
+              >
+                Delete Account &amp; Data
+              </button>
+            </div>
+
+            {showDeleteAccount && (
+              <form
+                onSubmit={handleDeleteAccount}
+                className="prof-bio-editor"
+                style={{ marginTop: 16 }}
+                data-testid="delete-account-form"
+              >
+                <p style={{ margin: '0 0 10px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  Permanently deletes your profile, avatar, debate history, and feedback. Financial transaction
+                  ledger IDs (if any) remain anonymized for statutory compliance.
+                </p>
+                <AnimatedPasswordInput
+                  className="prof-bio-input"
+                  aria-label="Current password to confirm deletion"
+                  placeholder="Enter your current password to confirm"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <label className="df-consent-label" htmlFor="delete-account-confirm" style={{ marginTop: 10 }}>
+                  <input
+                    id="delete-account-confirm"
+                    type="checkbox"
+                    checked={deleteConfirmed}
+                    onChange={(e) => setDeleteConfirmed(e.target.checked)}
+                    required
+                  />
+                  <span>I understand this permanently erases my DebateForge account and cannot be undone.</span>
+                </label>
+                {deleteError && (
+                  <p className="df-form-alert df-form-alert--error" role="alert">
+                    {deleteError}
+                  </p>
+                )}
+                <div className="prof-bio-footer" style={{ marginTop: 10 }}>
+                  <span />
+                  <div className="prof-bio-actions">
+                    <button
+                      type="button"
+                      className="prof-bio-cancel"
+                      onClick={() => {
+                        setShowDeleteAccount(false);
+                        setDeletePassword('');
+                        setDeleteConfirmed(false);
+                        setDeleteError('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="prof-option-btn prof-option-btn--danger"
+                      disabled={deletingAccount}
+                      data-testid="confirm-delete-account-btn"
+                    >
+                      {deletingAccount ? 'Deleting…' : 'Permanently Delete Account'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
           </section>
         </>
       )}

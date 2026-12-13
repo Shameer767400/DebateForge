@@ -6,6 +6,7 @@ import SEOHead from '../components/SEOHead';
 import ThemeToggle from '../components/ThemeToggle';
 import FaqAccordion from '../components/FaqAccordion';
 import { LANDING_FAQ_ITEMS } from '../data/siteCatalog';
+import { BUSINESS_INFO } from '../data/legalInfo';
 import '../styles/landing.css';
 
 const FEATURES = [
@@ -18,17 +19,10 @@ const FEATURES = [
 ];
 
 const STATS = [
-  { value: '1,000+', label: 'Debates Completed' },
-  { value: '10+', label: 'Debate Formats' },
-  { value: '10', label: 'Indian Languages' },
+  { value: '5', label: 'Debate & GD Formats' },
+  { value: '4-Seat', label: 'Campus GD Waiting Hall' },
+  { value: '10+', label: 'Languages Supported' },
   { value: '4', label: 'AI Providers' },
-];
-
-
-const TESTIMONIALS = [
-  { quote: '"After two weeks my coach stopped asking generic questions and started asking if I was secretly scrimming against a team."', author: 'Maya', role: 'HS Policy Debater' },
-  { quote: '"The fallacy graphs were brutal to look at — and exactly what I needed before stepping on stage."', author: 'Andre', role: 'Startup Founder' },
-  { quote: '"Feels less like using an app and more like sparring with a rival who\'s read every bad habit I have."', author: 'Lina', role: 'University Debater' },
 ];
 
 const DEMO_CHAPTERS = [
@@ -132,18 +126,16 @@ export default function LandingPage() {
       .then((res) => {
         if (res.data?.feedback?.length) setLiveReviews(res.data.feedback);
       })
-      .catch(() => {}); // silent fail — static TESTIMONIALS used as fallback
+      .catch(() => {});
   }, []);
 
-  // Use live reviews if available, otherwise fall back to static testimonials
-  const displayTestimonials = liveReviews.length > 0
-    ? liveReviews.map((r) => ({
-        quote: `"${r.reviewText}"`,
-        author: r.username,
-        role: 'DebateForge User',
-        stars: r.rating,
-      }))
-    : TESTIMONIALS.map((t) => ({ ...t, stars: 5 }));
+  // Only render authentic user-submitted reviews (no fabricated testimonials)
+  const displayTestimonials = liveReviews.map((r) => ({
+    quote: `"${r.reviewText}"`,
+    author: r.username,
+    role: 'DebateForge User',
+    stars: r.rating,
+  }));
 
   return (
     <div className="lp-page" ref={pageRef}>
@@ -236,10 +228,10 @@ export default function LandingPage() {
             <span>No credit card required</span>
             <span className="lp-trust-sep">·</span>
             <span className="lp-trust-dot" />
-            <span>Free forever plan</span>
+            <span>5 free debates / month</span>
             <span className="lp-trust-sep">·</span>
             <span className="lp-trust-dot" />
-            <span>10,000+ debaters</span>
+            <span>Prepaid passes · No auto-debit</span>
           </div>
         </div>
 
@@ -378,32 +370,38 @@ export default function LandingPage() {
           ⭐ Community Reviews
         </div>
         <h2 className="lp-section-title lp-testimonials-title landing-reveal">
-          Loved by Debaters Worldwide
+          Community Reviews
         </h2>
         <p className="lp-section-sub lp-testimonials-sub landing-reveal">
-          Real feedback from students, competitive speakers, and coaches honing their arguments every day.
+          Authentic feedback submitted by users after completing at least one debate session on DebateForge.
         </p>
 
-        <div className="lp-testimonials-grid">
-          {displayTestimonials.map((t, i) => (
-            <div key={i} className="lp-testimonial-card landing-reveal">
-              <div className="lp-testimonial-card-top">
-                <div className="lp-testimonial-stars">
-                  {'★'.repeat(t.stars || 5)}{'☆'.repeat(5 - (t.stars || 5))}
+        {displayTestimonials.length === 0 ? (
+          <div className="lp-testimonials-empty landing-reveal" data-testid="empty-reviews-notice">
+            No public community reviews published yet — try a debate round and share your honest feedback!
+          </div>
+        ) : (
+          <div className="lp-testimonials-grid">
+            {displayTestimonials.map((t, i) => (
+              <div key={i} className="lp-testimonial-card landing-reveal">
+                <div className="lp-testimonial-card-top">
+                  <div className="lp-testimonial-stars" aria-label={`${t.stars || 5} out of 5 stars`}>
+                    {'★'.repeat(t.stars || 5)}{'☆'.repeat(5 - (t.stars || 5))}
+                  </div>
+                  <span className="lp-testimonial-verified">Debate Session Completed</span>
                 </div>
-                <span className="lp-testimonial-verified">✓ Verified Debater</span>
-              </div>
-              <p className="lp-testimonial-quote">{t.quote}</p>
-              <div className="lp-testimonial-author">
-                <div className="lp-testimonial-avatar">{t.author[0]}</div>
-                <div>
-                  <div className="lp-testimonial-name">{t.author}</div>
-                  <div className="lp-testimonial-role">{t.role}</div>
+                <p className="lp-testimonial-quote">{t.quote}</p>
+                <div className="lp-testimonial-author">
+                  <div className="lp-testimonial-avatar">{t.author[0]}</div>
+                  <div>
+                    <div className="lp-testimonial-name">{t.author}</div>
+                    <div className="lp-testimonial-role">{t.role}</div>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         {/* High-visibility interactive feedback banner */}
         <div className="lp-feedback-banner landing-reveal">
@@ -433,7 +431,7 @@ export default function LandingPage() {
       <section className="lp-cta-banner landing-reveal">
         <div className="lp-cta-content">
           <h2 className="lp-cta-title">Ready to forge your arguments?</h2>
-          <p className="lp-cta-sub">Join thousands of debaters sharpening their skills every day. It's free to start.</p>
+          <p className="lp-cta-sub">Practice structured rebuttals, live fallacy detection, and bilingual Campus GD rounds. Free to start.</p>
           <button className="lp-btn-primary lp-btn-large" onClick={() => navigate('/register')}>
             <span>Create Free Account</span>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
@@ -445,31 +443,44 @@ export default function LandingPage() {
       {/* ══════════ FOOTER ══════════ */}
       <footer className="lp-footer landing-reveal">
         <div className="lp-footer-logo">
-          <span>⚔</span> DebateForge
+          <span aria-hidden="true">⚔</span> DebateForge
         </div>
         <div className="lp-footer-links">
           <a href="#top" className="lp-footer-link">Home</a>
           <a href="#features" className="lp-footer-link">Features</a>
           <a href="#how" className="lp-footer-link">How It Works</a>
-          <button className="lp-footer-link lp-footer-btn" onClick={() => navigate('/gd-topics')}>GD Topics</button>
-          <button className="lp-footer-link lp-footer-btn" onClick={() => navigate('/pricing')}>Pricing</button>
-          <button className="lp-footer-link lp-footer-btn" onClick={() => navigate('/about')}>About</button>
-          <button className="lp-footer-link lp-footer-btn" onClick={() => navigate('/feedback')}>Feedback</button>
-          <button className="lp-footer-link lp-footer-btn" onClick={() => navigate('/privacy')}>Privacy</button>
-          <button className="lp-footer-link lp-footer-btn" onClick={() => navigate('/terms')}>Terms</button>
-          <button className="lp-footer-link lp-footer-btn" onClick={() => navigate('/login')}>Sign In</button>
-        </div>
-        <div className="lp-footer-copy">
-          © {new Date().getFullYear()} DebateForge. Built by{' '}
-          <a
-            href="https://www.linkedin.com/in/shameer-meerambigari-53009b291/"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'var(--accent-user, #00ff87)', textDecoration: 'none' }}
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/gd-topics')}>GD Topics</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/pricing')}>Pricing</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/about')}>About</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/contact')}>Contact &amp; Grievance</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/feedback')}>Feedback</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/privacy')}>Privacy</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/terms')}>Terms</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/refund-policy')}>Refunds</button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/cookie-policy')}>Cookies</button>
+          <button
+            type="button"
+            className="lp-footer-link lp-footer-btn"
+            onClick={() => window.dispatchEvent(new CustomEvent('df:open-cookie-settings'))}
           >
-            Meerambigari Shameer
-          </a>
-          .
+            Cookie Settings
+          </button>
+          <button type="button" className="lp-footer-link lp-footer-btn" onClick={() => navigate('/login')}>Sign In</button>
+        </div>
+        <div className="lp-footer-meta" data-testid="footer-business-grievance">
+          <div>
+            <strong>{BUSINESS_INFO.legalEntity}</strong> · {BUSINESS_INFO.operatingLocation} · Support:{' '}
+            <a href={`mailto:${BUSINESS_INFO.supportEmail}`} className="lp-footer-link">
+              {BUSINESS_INFO.supportEmail}
+            </a>
+          </div>
+          <div>
+            Grievance Officer (DPDP Act 2023 &amp; IT Rules 2021): {BUSINESS_INFO.grievanceOfficer.name} ·{' '}
+            <a href={`mailto:${BUSINESS_INFO.grievanceOfficer.email}`} className="lp-footer-link">
+              {BUSINESS_INFO.grievanceOfficer.email}
+            </a>{' '}
+            · © {new Date().getFullYear()} {BUSINESS_INFO.brandName}
+          </div>
         </div>
       </footer>
     </div>

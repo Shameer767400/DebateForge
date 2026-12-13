@@ -162,6 +162,12 @@ export default function LoginPage() {
           </button>
         </form>
 
+        <p className="auth-switch" style={{ marginTop: 14, fontSize: '0.75rem', opacity: 0.8 }}>
+          By signing in, you agree to our{' '}
+          <Link to="/terms" className="auth-link">Terms</Link> &amp;{' '}
+          <Link to="/privacy" className="auth-link">Privacy Policy</Link>.
+        </p>
+
         <p className="auth-switch">
           Don't have an account?{' '}
           <Link to="/register" state={location.state} className="auth-link">

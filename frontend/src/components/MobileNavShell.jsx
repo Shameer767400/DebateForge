@@ -24,7 +24,17 @@ import { PRIMARY_MOBILE_TABS, useMobileNav } from '../context/MobileNavContext';
 import ThemeToggle from './ThemeToggle';
 import './MobileNavShell.css';
 
-const STICKY_SUBNAV_ROUTES = ['/pricing', '/gd-topics', '/feedback', '/about', '/privacy', '/terms'];
+const STICKY_SUBNAV_ROUTES = [
+  '/pricing',
+  '/gd-topics',
+  '/feedback',
+  '/about',
+  '/privacy',
+  '/terms',
+  '/refund-policy',
+  '/cookie-policy',
+  '/contact',
+];
 
 function isInteractiveTouchTarget(target) {
   if (!target || typeof target.closest !== 'function') return false;

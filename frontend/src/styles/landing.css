@@ -781,6 +781,17 @@ html, body {
   color: rgba(255, 255, 255, 0.45);
 }
 
+.lp-testimonials-empty {
+  padding: 28px 24px;
+  border-radius: 16px;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.02);
+  text-align: center;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 0.94rem;
+  line-height: 1.6;
+}
+
 /* ── Interactive Feedback Banner ── */
 .lp-feedback-banner {
   margin-top: 64px;
@@ -937,6 +948,18 @@ html, body {
 }
 
 .lp-footer-copy { font-size: 0.75rem; }
+
+.lp-footer-meta {
+  width: 100%;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.55);
+  line-height: 1.5;
+}
 
 /* ── Scroll reveal ── */
 .landing-reveal {

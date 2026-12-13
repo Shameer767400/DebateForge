@@ -22,6 +22,9 @@ const ROUTE_TITLES = {
   '/about': 'About DebateForge',
   '/privacy': 'Privacy Policy',
   '/terms': 'Terms of Service',
+  '/refund-policy': 'Refund Policy',
+  '/cookie-policy': 'Cookie Policy',
+  '/contact': 'Contact & Grievance',
 };
 
 const HIDDEN_CHROME_PREFIXES = ['/debate/', '/admin', '/reset-password', '/verify-email'];

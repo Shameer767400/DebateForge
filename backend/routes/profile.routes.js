@@ -7,6 +7,8 @@ const {
   uploadProfilePic,
   removeProfilePic,
   updateBio,
+  exportMyData,
+  deleteMyAccount,
 } = require('../controllers/profile.controller');
 const { protect } = require('../middleware/auth.middleware');
 const { requireRole } = require('../middleware/rbac.middleware');
@@ -127,6 +129,12 @@ router.delete('/avatar', protect, removeProfilePic);
  *         description: Bio updated
  */
 router.put('/bio', protect, updateBio);
+
+/**
+ * DPDP Act Data Principal Rights: export personal data & erase account.
+ */
+router.get('/export', protect, exportMyData);
+router.delete('/account', protect, deleteMyAccount);
 
 /**
  * @swagger

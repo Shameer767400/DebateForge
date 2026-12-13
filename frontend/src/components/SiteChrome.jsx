@@ -6,6 +6,7 @@ import CopyButton from './CopyButton';
 import ThemeToggle from './ThemeToggle';
 import SiteSearchModal from './SiteSearchModal';
 import { useMobileNav } from '../context/MobileNavContext';
+import { clearAnalyticsTracking, initGA4IfConsented } from '../utils/analytics';
 import './SiteChrome.css';
 
 const CONSENT_KEY = 'df_cookie_consent';
@@ -14,6 +15,7 @@ const API_BASE = process.env.REACT_APP_API_URL || '';
 const SUPPORT_TOPICS = [
   { value: 'support', label: 'General Support', targetEmail: 'support@debateforge.tech', subject: 'DebateForge Support' },
   { value: 'billing', label: 'Billing & Pass Help', targetEmail: 'support@debateforge.tech', subject: 'Billing & Pass Support' },
+  { value: 'grievance', label: 'DPDP Privacy / Grievance', targetEmail: 'grievance@debateforge.tech', subject: 'DPDP Privacy / Grievance Request' },
   { value: 'bug_report', label: 'Bug Report', targetEmail: 'support@debateforge.tech', subject: 'DebateForge Bug Report' },
   { value: 'institution', label: 'Campus & Institutional Plans', targetEmail: 'sales@debateforge.tech', subject: 'College / Institution Inquiry' },
 ];
@@ -105,6 +107,7 @@ function ContactSupportModal({ isOpen, initialTopic = 'support', currentPath = '
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -112,6 +115,7 @@ function ContactSupportModal({ isOpen, initialTopic = 'support', currentPath = '
   useEffect(() => {
     if (!isOpen) return;
     setTopic(SUPPORT_TOPICS.some((t) => t.value === initialTopic) ? initialTopic : 'support');
+    setConsentAccepted(false);
     setError('');
     setSuccess('');
   }, [isOpen, initialTopic]);
@@ -143,6 +147,10 @@ function ContactSupportModal({ isOpen, initialTopic = 'support', currentPath = '
       setError('Please enter at least 10 characters describing how we can help.');
       return;
     }
+    if (!consentAccepted) {
+      setError('Please confirm consent to process your inquiry under our Privacy Policy.');
+      return;
+    }
 
     setSending(true);
     try {
@@ -156,6 +164,7 @@ function ContactSupportModal({ isOpen, initialTopic = 'support', currentPath = '
           subject: activeMeta.subject,
           message: message.trim(),
           pageUrl: currentPath,
+          consentAccepted: true,
         },
         {
           withCredentials: true,
@@ -276,6 +285,23 @@ function ContactSupportModal({ isOpen, initialTopic = 'support', currentPath = '
             />
           </label>
 
+          <label className="df-consent-label" htmlFor="modal-support-consent">
+            <input
+              id="modal-support-consent"
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(e) => setConsentAccepted(e.target.checked)}
+              data-testid="contact-consent-checkbox"
+              required
+            />
+            <span>
+              I agree to DebateForge processing my contact details to reply under the{' '}
+              <Link to="/privacy" onClick={onClose} style={{ color: 'var(--accent-user, #00ff87)' }}>
+                Privacy Policy
+              </Link>.
+            </span>
+          </label>
+
           <button
             type="submit"
             className="df-contact-submit"
@@ -324,6 +350,7 @@ export default function SiteChrome() {
   const [contactTopic, setContactTopic] = useState('support');
   const [searchOpen, setSearchOpen] = useState(false);
   const [initialQuery, setInitialQuery] = useState('');
+  const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
   const [cookieConsent, setCookieConsent] = useState(() => {
     if (typeof window === 'undefined') return 'accepted';
     try {
@@ -378,13 +405,19 @@ export default function SiteChrome() {
     const onOpenContact = (e) => {
       openContactModal(e.detail?.topic || 'support');
     };
+    const onOpenCookieSettings = () => {
+      setContactOpen(false);
+      setCookieSettingsOpen(true);
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('df:open-search', onOpenSearch);
     window.addEventListener('df:open-contact', onOpenContact);
+    window.addEventListener('df:open-cookie-settings', onOpenCookieSettings);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('df:open-search', onOpenSearch);
       window.removeEventListener('df:open-contact', onOpenContact);
+      window.removeEventListener('df:open-cookie-settings', onOpenCookieSettings);
     };
   }, [contactOpen]);
 
@@ -420,12 +453,19 @@ export default function SiteChrome() {
 
   const handleConsent = (choice) => {
     setCookieConsent(choice);
+    setCookieSettingsOpen(false);
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(CONSENT_KEY, choice);
       } catch {
         // ignore storage failures
       }
+      if (choice === 'accepted') {
+        initGA4IfConsented();
+      } else {
+        clearAnalyticsTracking();
+      }
+      window.dispatchEvent(new CustomEvent('df:cookie-consent-changed', { detail: { choice } }));
     }
   };
 
@@ -519,6 +559,15 @@ export default function SiteChrome() {
                   <span>🏫 Campus &amp; Institutional Plans</span>
                   <span>→</span>
                 </Link>
+                <Link
+                  to="/contact"
+                  className="df-contact-row"
+                  onClick={() => setContactOpen(false)}
+                  data-testid="contact-page-link"
+                >
+                  <span>📋 Grievance &amp; Contact Info</span>
+                  <span>→</span>
+                </Link>
               </div>
             </div>
           )}
@@ -537,8 +586,8 @@ export default function SiteChrome() {
         </div>
       )}
 
-      {/* 2. Simple Cookie Consent Banner */}
-      {!hideFloatingChrome && !cookieConsent && (
+      {/* 2. Consent-enforced Cookie Banner (re-openable from /cookie-policy) */}
+      {!hideFloatingChrome && (!cookieConsent || cookieSettingsOpen) && (
         <aside
           className="df-cookie-banner"
           role="region"
@@ -546,7 +595,11 @@ export default function SiteChrome() {
           data-testid="cookie-banner"
         >
           <div>
-            We use essential session cookies for login and privacy-friendly analytics to improve DebateForge.{' '}
+            We use essential session cookies for login and ask permission before enabling optional analytics (GA4 / Vercel).{' '}
+            <Link to="/cookie-policy" style={{ color: 'var(--accent-user, #00ff87)', textDecoration: 'underline' }}>
+              Cookie Policy
+            </Link>{' '}
+            ·{' '}
             <Link to="/privacy" style={{ color: 'var(--accent-user, #00ff87)', textDecoration: 'underline' }}>
               Privacy Policy
             </Link>

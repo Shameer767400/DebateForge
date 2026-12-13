@@ -100,9 +100,20 @@
   margin: 0;
 }
 
-.legal-contact a {
+.legal-contact a,
+.legal-link {
   color: var(--accent-user);
   text-decoration: none;
+}
+
+.legal-link:hover {
+  text-decoration: underline;
+}
+
+.legal-info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
 }
 
 /* ══════════════════════════════════════════

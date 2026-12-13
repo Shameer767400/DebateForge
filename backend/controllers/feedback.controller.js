@@ -11,7 +11,11 @@ const VALID_CATEGORIES = ['review', 'suggestion', 'feature_request', 'bug_report
  */
 exports.submitFeedback = async (req, res) => {
   try {
-    const { rating, reviewText, category, isPublic } = req.body;
+    const { rating, reviewText, category, isPublic, consentAccepted } = req.body;
+
+    if (consentAccepted === false) {
+      return res.status(400).json({ error: 'Please accept our Privacy Policy to submit feedback.' });
+    }
 
     // Validate that the user has actually used the platform
     const user = await User.findById(req.user.id);
@@ -57,6 +61,8 @@ exports.submitFeedback = async (req, res) => {
       reviewText: sanitized,
       category: category || 'review',
       isPublic: !!isPublic,
+      consentAcceptedAt: consentAccepted ? new Date() : null,
+      consentVersion: consentAccepted ? '2026-12' : null,
     });
 
     return res.status(201).json({ message: 'Feedback submitted successfully', feedback });
@@ -97,7 +103,11 @@ exports.updateMyFeedback = async (req, res) => {
       return res.status(404).json({ error: 'No feedback found' });
     }
 
-    const { rating, reviewText, category, isPublic } = req.body;
+    const { rating, reviewText, category, isPublic, consentAccepted } = req.body;
+
+    if (consentAccepted === false) {
+      return res.status(400).json({ error: 'Please accept our Privacy Policy to submit feedback.' });
+    }
 
     if (rating != null) {
       if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {

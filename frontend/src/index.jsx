@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { initGA4IfConsented } from './utils/analytics';
 
 // Automatically recover when a new deployment updates chunk hashes on the CDN
 const handleChunkError = (e) => {
@@ -29,19 +30,8 @@ window.addEventListener('vite:preloadError', (event) => {
 window.addEventListener('unhandledrejection', handleChunkError);
 
 
-// Google Analytics 4 (GA4) auto-initialization when VITE_GA_MEASUREMENT_ID is configured
-const gaMeasurementId = import.meta.env.VITE_GA_MEASUREMENT_ID;
-if (gaMeasurementId && typeof window !== 'undefined') {
-  const script = document.createElement('script');
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`;
-  document.head.appendChild(script);
-
-  window.dataLayer = window.dataLayer || [];
-  window.gtag = function() { window.dataLayer.push(arguments); };
-  window.gtag('js', new Date());
-  window.gtag('config', gaMeasurementId, { send_page_view: true });
-}
+// Load Google Analytics 4 (GA4) strictly only if user explicitly accepted analytics cookies
+initGA4IfConsented();
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(

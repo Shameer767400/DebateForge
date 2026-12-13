@@ -11,7 +11,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -20,6 +20,7 @@ import SEOHead from '../components/SEOHead';
 import { StickySubNav } from '../components/SiteChrome';
 import { trackEvent } from '../utils/analytics';
 import { sanitizeRedirectPath } from '../utils/url';
+import { LEGAL_LAST_UPDATED } from '../data/legalInfo';
 import '../styles/theme.css';
 import '../styles/pricing.css';
 
@@ -42,7 +43,8 @@ const PLANS = [
       { text: 'Leaderboard access', included: true },
       { text: 'Fallacy detection', included: true },
       { text: 'Unlimited debates', included: false },
-      { text: 'ElevenLabs TTS voices', included: false },
+      { text: 'English & Telugu voice debates', included: true },
+      { text: 'All 10+ Indian languages voice synthesis', included: false },
       { text: 'PDF report cards', included: false },
       { text: 'Score history & analytics', included: false },
       { text: 'Institution dashboard', included: false },
@@ -86,7 +88,7 @@ const PLANS = [
     features: [
       { text: 'Unlimited AI debates', included: true },
       { text: 'All debate formats (Oxford, LD, Parliamentary)', included: true },
-      { text: 'ElevenLabs premium voices', included: true },
+      { text: 'Priority AI & voice synthesis', included: true },
       { text: 'Full PDF report cards', included: true },
       { text: 'Score history & trend analytics', included: true },
       { text: 'Priority AI queue', included: true },
@@ -134,7 +136,7 @@ const PLANS = [
       { text: 'White-label option', included: true },
       { text: 'Custom AI debate personas', included: true },
       { text: 'Dedicated account manager', included: true },
-      { text: 'SLA guarantee (99.9% uptime)', included: true },
+      { text: 'Custom SLA terms', included: true },
       { text: 'On-premise deployment option', included: true },
       { text: 'Custom analytics & reporting API', included: true },
     ],
@@ -533,7 +535,7 @@ export default function PricingPage() {
             Start free. Scale when you're ready. Pay securely with UPI, Cards, or Net Banking.
           </p>
           <div style={{ marginTop: '-24px', marginBottom: '24px' }}>
-            <span className="df-last-updated">Last updated: November 29, 2026</span>
+            <span className="df-last-updated">Last updated: {LEGAL_LAST_UPDATED}</span>
           </div>
 
           {/* Billing toggle */}
@@ -554,6 +556,26 @@ export default function PricingPage() {
               <span className="pricing-toggle-save">Save ~33%</span>
             </button>
           </div>
+          <p
+            style={{
+              marginTop: '14px',
+              marginBottom: '0',
+              fontSize: '0.78rem',
+              color: 'var(--text-secondary)',
+              lineHeight: 1.55,
+            }}
+            data-testid="pricing-transparency-note"
+          >
+            All listed INR prices are upfront prepaid amounts via Razorpay with <strong>zero recurring auto-debit</strong> and{' '}
+            <strong>no hidden fees</strong>. View our{' '}
+            <Link to="/refund-policy" style={{ color: 'var(--accent-user)', textDecoration: 'underline' }}>
+              Refund &amp; Cancellation Policy
+            </Link>{' '}
+            and{' '}
+            <Link to="/terms" style={{ color: 'var(--accent-user)', textDecoration: 'underline' }}>
+              Terms of Service
+            </Link>.
+          </p>
         </div>
       </header>
 
@@ -730,11 +752,11 @@ export default function PricingPage() {
         </div>
       </section>
 
-      {/* ── INSTITUTION TRUST STRIP ── */}
+      {/* ── INSTITUTION USE-CASES STRIP ── */}
       <section className="pricing-trust">
-        <div className="trust-label">Trusted by debaters and teams at</div>
+        <div className="trust-label">Designed for debate &amp; placement practice across</div>
         <div className="trust-logos">
-          {['Debate Clubs', 'Coaching Institutes', 'Law Schools', 'Corporates', 'High Schools'].map((org) => (
+          {['Debate Clubs', 'Coaching Institutes', 'Law Schools', 'Campus Placements', 'Corporate Teams'].map((org) => (
             <div key={org} className="trust-pill">{org}</div>
           ))}
         </div>

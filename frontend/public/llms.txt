@@ -20,7 +20,10 @@ DebateForge supports 1v1 formats (Freeform, Oxford Union, Lincoln-Douglas, Parli
 
 ## Optional
 
-- [Privacy Policy](https://www.debateforge.tech/privacy): Data collection, cookies, and privacy practices.
-- [Terms of Service](https://www.debateforge.tech/terms): Platform rules, eligibility, and usage guidelines.
+- [Contact & Grievance Officer](https://www.debateforge.tech/contact): Support desk and DPDP Act / IT Rules Grievance Officer contact (grievance@debateforge.tech).
+- [Privacy Policy (DPDP Act Notice)](https://www.debateforge.tech/privacy): Data minimization, processors (Razorpay, Sarvam AI, Groq, OpenAI, Cloudflare Turnstile), and user data rights.
+- [Terms of Service](https://www.debateforge.tech/terms): Platform rules, eligibility, AI disclaimer, and India governing law.
+- [Refund & Cancellation Policy](https://www.debateforge.tech/refund-policy): Prepaid pass terms and 5-7 business day refund rules for failed/duplicate Razorpay charges.
+- [Cookie & Storage Policy](https://www.debateforge.tech/cookie-policy): Essential storage and consent-gated GA4 / Vercel analytics details.
 - [XML Sitemap](https://www.debateforge.tech/sitemap.xml): Public indexable URLs.
 - [Robots Policy](https://www.debateforge.tech/robots.txt): Crawler allow/disallow directives (authenticated app routes such as `/lobby`, `/debate/`, `/dashboard`, `/history`, `/profile`, and `/admin/` are disallowed).

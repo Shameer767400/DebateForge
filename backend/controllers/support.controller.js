@@ -5,7 +5,7 @@ const { SupportMessage, User } = require('../models');
 const emailService = require('../services/email.service');
 const { stripHtml, escapeHtml } = require('../utils/sanitize');
 
-const VALID_TOPICS = new Set(['support', 'billing', 'bug_report', 'institution', 'feedback']);
+const VALID_TOPICS = new Set(['support', 'billing', 'bug_report', 'institution', 'feedback', 'grievance']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const TOPIC_DEFAULTS = {
@@ -14,6 +14,7 @@ const TOPIC_DEFAULTS = {
   bug_report: 'Bug Report',
   institution: 'Campus & Institutional Plans Inquiry',
   feedback: 'Product Feedback',
+  grievance: 'DPDP / Privacy Grievance',
 };
 
 /**
@@ -57,7 +58,12 @@ async function submitSupportRequest(req, res) {
       subject,
       message,
       pageUrl,
+      consentAccepted,
     } = req.body || {};
+
+    if (consentAccepted === false) {
+      return res.status(400).json({ error: 'Please confirm consent to process your request under our Privacy Policy.' });
+    }
 
     const cleanTopic = VALID_TOPICS.has(topic) ? topic : 'support';
     const rawEmail = typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : (authUser?.email || '');
@@ -87,6 +93,8 @@ async function submitSupportRequest(req, res) {
       subject: cleanSubject,
       message: cleanMessage,
       pageUrl: cleanPageUrl,
+      consentAcceptedAt: consentAccepted ? new Date() : null,
+      consentVersion: consentAccepted ? '2026-12' : null,
     });
 
     const targetEmail =

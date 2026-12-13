@@ -22,7 +22,7 @@ const supportMessageSchema = new mongoose.Schema(
     },
     topic: {
       type: String,
-      enum: ['support', 'billing', 'bug_report', 'institution', 'feedback'],
+      enum: ['support', 'billing', 'bug_report', 'institution', 'feedback', 'grievance'],
       default: 'support',
     },
     subject: {
@@ -48,6 +48,14 @@ const supportMessageSchema = new mongoose.Schema(
       type: String,
       enum: ['open', 'resolved'],
       default: 'open',
+    },
+    consentAcceptedAt: {
+      type: Date,
+      default: null,
+    },
+    consentVersion: {
+      type: String,
+      default: null,
     },
   },
   { timestamps: true }

@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 
-const { User, Debate } = require('../models');
+const { User, Debate, Feedback, SupportMessage, Payment } = require('../models');
 const redisClient = require('../config/redis');
 const { stripHtml } = require('../utils/sanitize');
 
@@ -263,6 +263,109 @@ async function getLeaderboard(req, res) {
   }
 }
 
+/**
+ * GET /api/profile/export — Export user's own personal and debate data (DPDP Act right of access).
+ */
+async function exportMyData(req, res) {
+  try {
+    const user = await User.findById(req.user.id).select(
+      '-passwordHash -passwordResetToken -passwordResetExpires -emailVerificationOTP -emailVerificationOTPExpires'
+    );
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const [debates, feedback, supportMessages] = await Promise.all([
+      Debate?.find
+        ? Debate.find({ userId: req.user.id })
+            .select('topic category status format userSide difficulty round userFinalScore aiFinalScore winner createdAt')
+            .sort({ createdAt: -1 })
+            .limit(200)
+        : Promise.resolve([]),
+      Feedback?.findOne
+        ? Feedback.findOne({ userId: req.user.id }).select('rating reviewText category isPublic createdAt consentAcceptedAt')
+        : Promise.resolve(null),
+      SupportMessage?.find
+        ? SupportMessage.find({ userId: req.user.id }).select('topic subject status createdAt')
+        : Promise.resolve([]),
+    ]);
+
+    return res.status(200).json({
+      exportedAt: new Date().toISOString(),
+      policyVersion: '2026-12',
+      account: user.toSafeObject ? user.toSafeObject() : user,
+      debates,
+      feedback,
+      supportMessages,
+    });
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('Error in exportMyData controller:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
+/**
+ * DELETE /api/profile/account — Permanently erase account & personal data after password verification (DPDP Act right to erasure).
+ */
+async function deleteMyAccount(req, res) {
+  try {
+    const { currentPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return res.status(400).json({ error: 'Current password is required to delete your account.' });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const valid = await user.comparePassword(currentPassword);
+    if (!valid) {
+      return res.status(401).json({ error: 'Incorrect password.' });
+    }
+
+    if (user.profilePicUrl && user.profilePicUrl.startsWith('/uploads/avatars/')) {
+      const safeName = path.basename(user.profilePicUrl);
+      const filePath = path.resolve(resolvedAvatarDir, safeName);
+      if (filePath.startsWith(resolvedAvatarDir + path.sep) && fs.existsSync(filePath)) {
+        fs.promises.unlink(filePath).catch(() => {});
+      }
+    }
+
+    await Promise.all([
+      Debate?.deleteMany ? Debate.deleteMany({ userId: user._id }) : Promise.resolve(),
+      Feedback?.deleteMany ? Feedback.deleteMany({ userId: user._id }) : Promise.resolve(),
+      SupportMessage?.deleteMany ? SupportMessage.deleteMany({ userId: user._id }) : Promise.resolve(),
+      Payment?.updateMany
+        ? Payment.updateMany(
+            { userId: user._id },
+            { $set: { notes: { anonymized: true, erasedAt: new Date().toISOString() } } }
+          )
+        : Promise.resolve(),
+    ]);
+
+    await User.deleteOne({ _id: user._id });
+
+    const IS_PROD = process.env.NODE_ENV === 'production';
+    res.clearCookie('token', {
+      httpOnly: true,
+      secure: IS_PROD,
+      sameSite: IS_PROD ? 'None' : 'Lax',
+      path: '/',
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your account and associated personal data have been permanently deleted.',
+    });
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('Error in deleteMyAccount controller:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
 module.exports = {
   getMyProfile,
   getFallacyProfile,
@@ -270,5 +373,7 @@ module.exports = {
   uploadProfilePic,
   removeProfilePic,
   updateBio,
+  exportMyData,
+  deleteMyAccount,
 };
 

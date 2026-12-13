@@ -78,6 +78,7 @@ describe('FeedbackPage — Community Review & Bug Report tabs', () => {
     fireEvent.change(screen.getByPlaceholderText(/Describe the bug/i), {
       target: { value: 'Bilingual Auto mode returned Invalid language code on start.' },
     });
+    fireEvent.click(screen.getByTestId('bug-consent-checkbox'));
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('bug-report-submit'));
@@ -90,6 +91,7 @@ describe('FeedbackPage — Community Review & Bug Report tabs', () => {
           email: 'new@college.edu',
           topic: 'bug_report',
           message: 'Bilingual Auto mode returned Invalid language code on start.',
+          consentAccepted: true,
         })
       );
     });

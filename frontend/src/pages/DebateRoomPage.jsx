@@ -92,10 +92,9 @@ function generateReportCardPDF(judgeVerdict, debateInfo, messages) {
 <meta charset="UTF-8">
 <title>DebateForge Report Card — ${escapeHtml(rawTopic.slice(0, 40))}</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: 'Inter', sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background: #0a0a0f;
     color: #e8e8f0;
     padding: 40px;

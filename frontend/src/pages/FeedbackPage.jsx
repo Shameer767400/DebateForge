@@ -97,11 +97,13 @@ export default function FeedbackPage() {
   const [reviewText, setReviewText] = useState('');
   const [category, setCategory] = useState('review');
   const [isPublic, setIsPublic] = useState(false);
+  const [reviewConsent, setReviewConsent] = useState(false);
 
   // Form state (Bug Report / Support — works even before debating or signed out)
   const [bugEmail, setBugEmail] = useState('');
   const [bugSubject, setBugSubject] = useState('');
   const [bugMessage, setBugMessage] = useState('');
+  const [bugConsent, setBugConsent] = useState(false);
   const [bugSubmitting, setBugSubmitting] = useState(false);
   const [bugError, setBugError] = useState('');
   const [bugSuccess, setBugSuccess] = useState('');
@@ -172,15 +174,20 @@ export default function FeedbackPage() {
       toast.error('Review must be at least 10 characters');
       return;
     }
+    if (!reviewConsent) {
+      setFormError('Please accept our Privacy Policy before submitting feedback.');
+      toast.error('Please accept our Privacy Policy');
+      return;
+    }
 
     setSubmitting(true);
     try {
       if (editing && myFeedback) {
-        await api.put('/api/feedback/me', { rating, reviewText, category, isPublic });
+        await api.put('/api/feedback/me', { rating, reviewText, category, isPublic, consentAccepted: true });
         setFormSuccess('Your feedback has been updated.');
         toast.success('Feedback updated!');
       } else {
-        await api.post('/api/feedback', { rating, reviewText, category, isPublic });
+        await api.post('/api/feedback', { rating, reviewText, category, isPublic, consentAccepted: true });
         setFormSuccess('Thank you! Your feedback has been submitted.');
         toast.success('Thank you for your feedback!');
       }
@@ -232,6 +239,11 @@ export default function FeedbackPage() {
       toast.error('Please describe the issue in at least 10 characters');
       return;
     }
+    if (!bugConsent) {
+      setBugError('Please accept our Privacy Policy before sending a bug report.');
+      toast.error('Please accept our Privacy Policy');
+      return;
+    }
 
     setBugSubmitting(true);
     try {
@@ -242,6 +254,7 @@ export default function FeedbackPage() {
         subject: bugSubject.trim() || 'Bug Report from Feedback Page',
         message: bugMessage.trim(),
         pageUrl: '/feedback',
+        consentAccepted: true,
       });
       setBugSuccess(res.data?.message || 'Bug report submitted. Thank you!');
       setBugSubject('');
@@ -342,6 +355,7 @@ export default function FeedbackPage() {
                 <input
                   type="email"
                   className="fb-input"
+                  aria-label="Your email for reply"
                   placeholder="Your email for reply (e.g. you@example.com)"
                   value={bugEmail}
                   onChange={(e) => setBugEmail(e.target.value)}
@@ -351,6 +365,7 @@ export default function FeedbackPage() {
                 <input
                   type="text"
                   className="fb-input"
+                  aria-label="Issue summary"
                   placeholder="Short summary (e.g. Issue starting bilingual debate)"
                   value={bugSubject}
                   onChange={(e) => setBugSubject(e.target.value.slice(0, 200))}
@@ -358,6 +373,7 @@ export default function FeedbackPage() {
                 />
                 <textarea
                   className="fb-textarea"
+                  aria-label="Bug or support description"
                   placeholder="Describe the bug or support issue (what happened vs what you expected)..."
                   value={bugMessage}
                   onChange={(e) => setBugMessage(e.target.value.slice(0, 2000))}
@@ -365,6 +381,20 @@ export default function FeedbackPage() {
                   required
                 />
                 <div className="fb-char-count">{bugMessage.length}/2000</div>
+                <label className="df-consent-label" htmlFor="fb-bug-consent">
+                  <input
+                    id="fb-bug-consent"
+                    type="checkbox"
+                    checked={bugConsent}
+                    onChange={(e) => setBugConsent(e.target.checked)}
+                    data-testid="bug-consent-checkbox"
+                    required
+                  />
+                  <span>
+                    I consent to DebateForge processing my email and bug report under the{' '}
+                    <Link to="/privacy" style={{ color: 'var(--accent-user, #00ff87)' }}>Privacy Policy</Link>.
+                  </span>
+                </label>
                 <button className="fb-submit" type="submit" disabled={bugSubmitting} data-testid="bug-report-submit">
                   {bugSubmitting ? 'Sending...' : 'Send Bug Report →'}
                 </button>
@@ -467,9 +497,26 @@ export default function FeedbackPage() {
                     className={`fb-toggle ${isPublic ? 'fb-toggle--on' : ''}`}
                     onClick={() => setIsPublic(!isPublic)}
                     aria-label="Toggle public visibility"
+                    aria-pressed={isPublic}
                   />
                   <span>Make my review publicly visible</span>
                 </div>
+
+                <label className="df-consent-label" htmlFor="fb-review-consent">
+                  <input
+                    id="fb-review-consent"
+                    type="checkbox"
+                    checked={reviewConsent}
+                    onChange={(e) => setReviewConsent(e.target.checked)}
+                    data-testid="review-consent-checkbox"
+                    required
+                  />
+                  <span>
+                    I confirm this review reflects my real experience and consent to DebateForge
+                    storing and optionally displaying it per the{' '}
+                    <Link to="/privacy" style={{ color: 'var(--accent-user, #00ff87)' }}>Privacy Policy</Link>.
+                  </span>
+                </label>
 
                 <button className="fb-submit" type="submit" disabled={submitting}>
                   {submitting ? 'Submitting...' : editing ? 'Update Feedback' : 'Submit Feedback'}

@@ -45,6 +45,14 @@ const feedbackSchema = new mongoose.Schema(
       type: String,
       maxlength: 500,
     },
+    consentAcceptedAt: {
+      type: Date,
+      default: null,
+    },
+    consentVersion: {
+      type: String,
+      default: null,
+    },
   },
   { timestamps: true }
 );

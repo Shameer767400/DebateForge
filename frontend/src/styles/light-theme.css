@@ -248,6 +248,7 @@ html[data-theme="light"] .lp-stat-label,
 html[data-theme="light"] .lp-hero-trust,
 html[data-theme="light"] .lp-testimonial-role,
 html[data-theme="light"] .lp-footer-copy,
+html[data-theme="light"] .lp-footer-meta,
 html[data-theme="light"] .demo-subtitle,
 html[data-theme="light"] .demo-controls-label,
 html[data-theme="light"] .demo-block-text,
@@ -342,6 +343,16 @@ html[data-theme="light"] .lp-chip--4 { color: #be123c; border-color: rgba(225, 2
 
 html[data-theme="light"] .lp-footer {
   border-top-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .lp-footer-meta {
+  border-top-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .lp-testimonials-empty {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #475569;
 }
 
 /* ── Interactive Demo Tabs, Inputs & Blocks ── */

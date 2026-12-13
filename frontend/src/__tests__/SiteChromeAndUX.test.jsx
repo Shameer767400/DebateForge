@@ -216,6 +216,7 @@ describe('Site Chrome & UX Components', () => {
     fireEvent.change(screen.getByPlaceholderText('How can we help you today?'), {
       target: { value: 'Need help upgrading to a placement pass.' },
     });
+    fireEvent.click(screen.getByTestId('contact-consent-checkbox'));
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('contact-submit-btn'));
@@ -228,6 +229,7 @@ describe('Site Chrome & UX Components', () => {
           email: 'student@college.edu',
           topic: 'support',
           message: 'Need help upgrading to a placement pass.',
+          consentAccepted: true,
         }),
         expect.any(Object)
       );

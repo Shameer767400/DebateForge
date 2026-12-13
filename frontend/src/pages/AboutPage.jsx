@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import SEOHead from '../components/SEOHead';
 import { StickySubNav } from '../components/SiteChrome';
+import { BUSINESS_INFO, LEGAL_LAST_UPDATED } from '../data/legalInfo';
 import '../styles/theme.css';
 import '../styles/about.css';
 
@@ -29,7 +30,7 @@ export default function AboutPage() {
             Making debate skills accessible to everyone through the power of AI.
           </p>
           <div style={{ marginTop: '12px' }}>
-            <span className="df-last-updated">Last updated: November 29, 2026</span>
+            <span className="df-last-updated">Last updated: {LEGAL_LAST_UPDATED}</span>
           </div>
         </div>
       </div>
@@ -89,7 +90,7 @@ export default function AboutPage() {
           <div className="about-section-label">Founder</div>
           <img
             src="/founder.jpg"
-            alt="Meerambigari Shameer"
+            alt="Meerambigari Shameer, Founder and Creator of DebateForge"
             className="about-founder-avatar"
           />
           <div className="about-founder-name">Meerambigari Shameer</div>
@@ -107,6 +108,26 @@ export default function AboutPage() {
           >
             🔗 Connect on LinkedIn
           </a>
+        </div>
+
+        {/* Business & Legal Disclosure */}
+        <div className="about-section">
+          <div className="about-section-label">Transparency &amp; Contact</div>
+          <h2>Operator &amp; Grievance Information</h2>
+          <p>
+            Operated by <strong>{BUSINESS_INFO.legalEntity}</strong> ({BUSINESS_INFO.operatingLocation}).
+            For support or billing queries email{' '}
+            <a href={`mailto:${BUSINESS_INFO.supportEmail}`} style={{ color: 'var(--accent-user)' }}>
+              {BUSINESS_INFO.supportEmail}
+            </a>.
+            For DPDP / privacy grievances, contact Grievance Officer{' '}
+            <strong>{BUSINESS_INFO.grievanceOfficer.name}</strong> at{' '}
+            <a href={`mailto:${BUSINESS_INFO.grievanceOfficer.email}`} style={{ color: 'var(--accent-user)' }}>
+              {BUSINESS_INFO.grievanceOfficer.email}
+            </a>{' '}
+            or visit our{' '}
+            <Link to="/contact" style={{ color: 'var(--accent-user)' }}>Contact &amp; Grievance page</Link>.
+          </p>
         </div>
 
         {/* CTA */}

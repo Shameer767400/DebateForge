@@ -68,13 +68,13 @@ const ROUTES = [
   },
   {
     routePath: '/privacy',
-    title: 'Privacy Policy | DebateForge',
-    description: 'DebateForge privacy policy — how we collect, use, and protect your data.',
+    title: 'Privacy Policy (DPDP Act Notice) | DebateForge',
+    description: 'DebateForge Privacy Policy & India DPDP Act 2023 Notice — how we minimize, protect, and process personal data.',
     noscriptHtml: `
       <main style="max-width:780px;margin:40px auto;font-family:sans-serif;padding:0 16px;">
         <h1>DebateForge Privacy Policy</h1>
-        <p>Learn how DebateForge collects, uses, and safeguards your account and debate session data.</p>
-        <p><a href="/">Home</a> · <a href="/terms">Terms of Service</a></p>
+        <p>Learn how DebateForge collects, uses, and safeguards your account and debate session data under the DPDP Act, 2023.</p>
+        <p><a href="/">Home</a> · <a href="/terms">Terms of Service</a> · <a href="/refund-policy">Refund Policy</a> · <a href="/cookie-policy">Cookie Policy</a></p>
       </main>`,
   },
   {
@@ -85,6 +85,39 @@ const ROUTES = [
       <main style="max-width:780px;margin:40px auto;font-family:sans-serif;padding:0 16px;">
         <h1>DebateForge Terms of Service</h1>
         <p>Read the terms, eligibility, and usage guidelines for DebateForge.</p>
+        <p><a href="/">Home</a> · <a href="/privacy">Privacy Policy</a> · <a href="/refund-policy">Refund Policy</a></p>
+      </main>`,
+  },
+  {
+    routePath: '/refund-policy',
+    title: 'Refund & Cancellation Policy | DebateForge',
+    description: 'DebateForge Refund & Cancellation Policy for prepaid 24-Hour Passes, Pro, and Institution plans processed via Razorpay.',
+    noscriptHtml: `
+      <main style="max-width:780px;margin:40px auto;font-family:sans-serif;padding:0 16px;">
+        <h1>DebateForge Refund &amp; Cancellation Policy</h1>
+        <p>Prepaid Razorpay plans are non-refundable once used; failed or duplicate charges are reversed within 5-7 business days.</p>
+        <p><a href="/pricing">Pricing</a> · <a href="/contact">Contact &amp; Grievance</a></p>
+      </main>`,
+  },
+  {
+    routePath: '/cookie-policy',
+    title: 'Cookie Policy | DebateForge',
+    description: 'Learn which essential cookies and optional consent-based analytics DebateForge uses.',
+    noscriptHtml: `
+      <main style="max-width:780px;margin:40px auto;font-family:sans-serif;padding:0 16px;">
+        <h1>DebateForge Cookie &amp; Storage Policy</h1>
+        <p>DebateForge uses essential session cookies for login and loads analytics only after explicit consent.</p>
+        <p><a href="/">Home</a> · <a href="/privacy">Privacy Policy</a></p>
+      </main>`,
+  },
+  {
+    routePath: '/contact',
+    title: 'Contact & Grievance Officer | DebateForge',
+    description: 'Contact DebateForge support, billing, institutional sales, or our DPDP Act / IT Rules Grievance Officer.',
+    noscriptHtml: `
+      <main style="max-width:780px;margin:40px auto;font-family:sans-serif;padding:0 16px;">
+        <h1>Contact DebateForge &amp; Grievance Officer</h1>
+        <p>Support: support@debateforge.tech · Grievance Officer: Meerambigari Shameer (grievance@debateforge.tech).</p>
         <p><a href="/">Home</a> · <a href="/privacy">Privacy Policy</a></p>
       </main>`,
   },

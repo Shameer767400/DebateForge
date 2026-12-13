@@ -54,16 +54,34 @@ export const SITE_ROUTES_CATALOG = [
     keywords: 'about mission vision founder shameer meerambigari',
   },
   {
-    title: 'Privacy Policy & Terms of Service',
+    title: 'Privacy Policy (DPDP Act Notice)',
     path: '/privacy',
     category: 'Legal',
-    keywords: 'privacy policy cookies data protection terms',
+    keywords: 'privacy policy dpdp act grievance officer cookies data deletion',
   },
   {
     title: 'Terms of Service',
     path: '/terms',
     category: 'Legal',
-    keywords: 'terms of service rules guidelines legal',
+    keywords: 'terms of service rules guidelines legal india',
+  },
+  {
+    title: 'Refund & Cancellation Policy',
+    path: '/refund-policy',
+    category: 'Legal',
+    keywords: 'refund cancellation policy razorpay pass duplicate charge reversal',
+  },
+  {
+    title: 'Cookie & Storage Policy',
+    path: '/cookie-policy',
+    category: 'Legal',
+    keywords: 'cookie policy consent ga4 analytics essential storage preferences',
+  },
+  {
+    title: 'Contact & Grievance Redressal',
+    path: '/contact',
+    category: 'Support',
+    keywords: 'contact grievance officer support billing email dpdp redressal',
   },
   {
     title: 'Sign In / Create Free Account',

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import PageLoader from './components/PageLoader';
@@ -10,7 +10,7 @@ import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { MobileNavProvider } from './context/MobileNavContext';
-import { captureUtmParams } from './utils/analytics';
+import { captureUtmParams, hasAnalyticsConsent, initGA4IfConsented } from './utils/analytics';
 
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -31,6 +31,9 @@ const AboutPage = lazy(() => import('./pages/AboutPage'));
 const GDTopicsPage = lazy(() => import('./pages/GDTopicsPage'));
 const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
 const TermsOfServicePage = lazy(() => import('./pages/TermsOfServicePage'));
+const RefundPolicyPage = lazy(() => import('./pages/RefundPolicyPage'));
+const CookiePolicyPage = lazy(() => import('./pages/CookiePolicyPage'));
+const ContactPage = lazy(() => import('./pages/ContactPage'));
 const AdminLayout = lazy(() => import('./components/admin/AdminLayout'));
 const AdminOverviewPage = lazy(() => import('./pages/AdminOverviewPage'));
 const AdminUsersPage = lazy(() => import('./pages/AdminUsersPage'));
@@ -47,9 +50,31 @@ import { Analytics } from '@vercel/analytics/react';
 function RouteTracker() {
   const location = useLocation();
   useEffect(() => {
-    captureUtmParams(location.search);
+    if (hasAnalyticsConsent()) {
+      captureUtmParams(location.search);
+    }
   }, [location.search]);
   return null;
+}
+
+function ConsentGatedAnalytics() {
+  const [consented, setConsented] = useState(() => hasAnalyticsConsent());
+
+  useEffect(() => {
+    const syncConsent = () => {
+      const ok = hasAnalyticsConsent();
+      setConsented(ok);
+      if (ok) initGA4IfConsented();
+    };
+    window.addEventListener('df:cookie-consent-changed', syncConsent);
+    window.addEventListener('storage', syncConsent);
+    return () => {
+      window.removeEventListener('df:cookie-consent-changed', syncConsent);
+      window.removeEventListener('storage', syncConsent);
+    };
+  }, []);
+
+  return consented ? <Analytics /> : null;
 }
 
 function App() {
@@ -139,6 +164,9 @@ function App() {
                   <Route path="/gd-topics" element={<GDTopicsPage />} />
                   <Route path="/privacy" element={<PrivacyPolicyPage />} />
                   <Route path="/terms" element={<TermsOfServicePage />} />
+                  <Route path="/refund-policy" element={<RefundPolicyPage />} />
+                  <Route path="/cookie-policy" element={<CookiePolicyPage />} />
+                  <Route path="/contact" element={<ContactPage />} />
                   {/* Admin Dashboard */}
                   <Route
                     path="/admin"
@@ -166,7 +194,7 @@ function App() {
                 </MobileNavShell>
                 <BottomNav />
                 <SiteChrome />
-                <Analytics />
+                <ConsentGatedAnalytics />
               </MobileNavProvider>
             </BrowserRouter>
           </AuthProvider>

@@ -1,13 +1,78 @@
 /**
- * Safe Google Analytics 4 (GA4) tracking & UTM attribution helpers.
- * No-ops gracefully when GA is not configured or blocked by the browser.
+ * Consent-gated Google Analytics 4 (GA4) tracking & UTM attribution helpers.
+ * No-ops gracefully when GA is not configured, blocked, or cookie consent is declined.
  */
 
+const CONSENT_KEY = 'df_cookie_consent';
 const UTM_STORAGE_KEY = 'df_utm_params';
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'ref'];
 
+export function getCookieConsentChoice() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage?.getItem(CONSENT_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function hasAnalyticsConsent() {
+  return getCookieConsentChoice() === 'accepted';
+}
+
+export function isAnalyticsDeclined() {
+  return getCookieConsentChoice() === 'essential';
+}
+
+export function clearAnalyticsTracking(gaMeasurementId) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage?.removeItem(UTM_STORAGE_KEY);
+    window.sessionStorage?.removeItem(UTM_STORAGE_KEY);
+    const id = gaMeasurementId || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GA_MEASUREMENT_ID) || '';
+    if (id) {
+      window[`ga-disable-${id}`] = true;
+    }
+  } catch {
+    /* ignore storage cleanup errors */
+  }
+}
+
+export function initGA4IfConsented(measurementId) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const gaMeasurementId =
+    measurementId ||
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GA_MEASUREMENT_ID) ||
+    '';
+  if (!gaMeasurementId || !hasAnalyticsConsent()) {
+    return false;
+  }
+
+  window[`ga-disable-${gaMeasurementId}`] = false;
+  if (document.querySelector('script[data-df-ga4="true"]')) {
+    return true;
+  }
+
+  const script = document.createElement('script');
+  script.async = true;
+  script.dataset.dfGa4 = 'true';
+  script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaMeasurementId)}`;
+  document.head.appendChild(script);
+
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function gtag() {
+    window.dataLayer.push(arguments);
+  };
+  window.gtag('js', new Date());
+  window.gtag('config', gaMeasurementId, {
+    send_page_view: true,
+    anonymize_ip: true,
+  });
+  return true;
+}
+
 export function captureUtmParams(searchString) {
-  if (typeof window === 'undefined') return {};
+  if (typeof window === 'undefined' || isAnalyticsDeclined()) return {};
   const rawSearch = typeof searchString === 'string' ? searchString : window.location.search;
   if (!rawSearch) return getStoredUtmParams();
 
@@ -38,7 +103,7 @@ export function captureUtmParams(searchString) {
 }
 
 export function getStoredUtmParams() {
-  if (typeof window === 'undefined') return {};
+  if (typeof window === 'undefined' || isAnalyticsDeclined()) return {};
   try {
     const raw =
       window.sessionStorage?.getItem(UTM_STORAGE_KEY) ||
@@ -52,7 +117,7 @@ export function getStoredUtmParams() {
 }
 
 export function trackPageView(pagePath, pageTitle) {
-  if (typeof window === 'undefined' || typeof window.gtag !== 'function') return;
+  if (typeof window === 'undefined' || isAnalyticsDeclined() || typeof window.gtag !== 'function') return;
   try {
     const utm = getStoredUtmParams();
     window.gtag('event', 'page_view', {
@@ -70,7 +135,7 @@ export function trackPageView(pagePath, pageTitle) {
 }
 
 export function trackEvent(eventName, params = {}) {
-  if (typeof window === 'undefined' || typeof window.gtag !== 'function') return;
+  if (typeof window === 'undefined' || isAnalyticsDeclined() || typeof window.gtag !== 'function') return;
   try {
     const utm = getStoredUtmParams();
     window.gtag('event', eventName, {

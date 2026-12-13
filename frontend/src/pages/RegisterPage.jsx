@@ -18,6 +18,7 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileReset, setTurnstileReset] = useState(0);
   const { login } = useAuth();
@@ -58,6 +59,9 @@ export default function RegisterPage() {
     if (password !== confirmPassword) {
       return 'Passwords do not match.';
     }
+    if (!consentAccepted) {
+      return 'Please accept the Terms of Service and Privacy Policy to create an account.';
+    }
     return null;
   };
 
@@ -81,9 +85,11 @@ export default function RegisterPage() {
     setTimeout(() => setShowLoading(true), 100);
 
     try {
+      const payload = { username, email, password, consentAccepted: true };
+      if (turnstileToken) payload.turnstileToken = turnstileToken;
       const res = await axios.post(
         '/api/auth/register',
-        turnstileToken ? { username, email, password, turnstileToken } : { username, email, password },
+        payload,
         { baseURL: process.env.REACT_APP_API_URL || '', withCredentials: true }
       );
       login(res.data.token, res.data.user);
@@ -223,7 +229,25 @@ export default function RegisterPage() {
             />
           </div>
 
-          {error && <p className="auth-error">{error}</p>}
+          {error && <p className="auth-error" role="alert">{error}</p>}
+
+          <label className="df-consent-label" htmlFor="register-consent" style={{ marginTop: 4 }}>
+            <input
+              id="register-consent"
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(e) => setConsentAccepted(e.target.checked)}
+              data-testid="register-consent-checkbox"
+              required
+            />
+            <span>
+              I agree to the{' '}
+              <Link to="/terms" className="auth-link">Terms of Service</Link>,{' '}
+              <Link to="/privacy" className="auth-link">Privacy Policy</Link>, and{' '}
+              <Link to="/refund-policy" className="auth-link">Refund Policy</Link>{' '}
+              (and confirm I am 18+ or have parent/guardian consent).
+            </span>
+          </label>
 
           <TurnstileWidget
             action="register"
