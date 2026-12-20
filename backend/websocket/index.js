@@ -1014,11 +1014,10 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
       session._phasePromptAddition = phasePrompt;
     }
 
-    /* ── 6. Stream LLM + sentence-level TTS (with 45s timeout) ── */
+    /* ── 6. Stream LLM + sentence-level TTS ── */
     let fullAiText    = '';
     let cleanAiText   = '';
     let sentenceBuffer = '';
-    let streamTimedOut = false;
 
     const targetLang = resolveActiveLanguage(session);
     const turnId = `turn-${session.round}-${Date.now()}`;
@@ -1043,34 +1042,26 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
         .replace(/\s{2,}/g, ' ');            // collapse double spaces
     }
 
-    const streamTimeout = setTimeout(() => { streamTimedOut = true; }, 45000);
-    try {
-      // Use the AI Orchestrator for the response stream (handles failover)
-      for await (const chunk of aiOrchestrator.streamResponse(session, transcript)) {
-        if (streamTimedOut) {
-          secLogger.warn('[WS] LLM stream exceeded 45s timeout, aborting');
-          break;
-        }
-        fullAiText += chunk; // keep raw text for conversation history
-        const cleanChunk = sanitizeAiChunk(chunk);
-        cleanAiText += cleanChunk;
-        sentenceBuffer += cleanChunk;
+    // Providers enforce request timeouts. Never treat a delayed or failed stream as a completed turn.
+    for await (const chunk of aiOrchestrator.streamResponse(session, transcript)) {
+      fullAiText += chunk; // keep raw text for conversation history
+      const cleanChunk = sanitizeAiChunk(chunk);
+      cleanAiText += cleanChunk;
+      sentenceBuffer += cleanChunk;
 
-        // *** Only stream raw chunks when language is English ***
-        if (!suppressRawStream && cleanChunk.trim()) {
-          roomTarget.emit('ai_text_chunk', { text: cleanChunk, turnId });
-        }
-
-        // *** Only do sentence-level TTS for English ***
-        // For non-English, TTS happens AFTER translation below.
-        if (!suppressRawStream && /[.!?]\s*$/.test(sentenceBuffer.trim())) {
-          streamTTSToSocket(socket, sentenceBuffer.trim()).catch((e) => secLogger.error(e.message, e));  // eslint-disable-line no-console
-          sentenceBuffer = '';
-        }
+      // *** Only stream raw chunks when language is English ***
+      if (!suppressRawStream && cleanChunk.trim()) {
+        roomTarget.emit('ai_text_chunk', { text: cleanChunk, turnId });
       }
-    } finally {
-      clearTimeout(streamTimeout);
+
+      // *** Only do sentence-level TTS for English ***
+      // For non-English, TTS happens AFTER translation below.
+      if (!suppressRawStream && /[.!?]\s*$/.test(sentenceBuffer.trim())) {
+        streamTTSToSocket(socket, sentenceBuffer.trim()).catch((e) => secLogger.error(e.message, e));  // eslint-disable-line no-console
+        sentenceBuffer = '';
+      }
     }
+    if (!cleanAiText.trim()) throw new Error('Empty AI response');
 
     // Flush trailing English TTS (only for English debates)
     if (!suppressRawStream && sentenceBuffer.trim()) {

@@ -91,7 +91,7 @@ class OllamaProvider extends BaseProvider {
             seed: Math.floor(Math.random() * 2147483647),
           },
         },
-        { responseType: 'stream', timeout: session.judging ? 120_000 : 60_000 }
+        { responseType: 'stream', timeout: 120_000 }
       );
 
       // TCP chunks can split both JSON lines and multibyte characters.

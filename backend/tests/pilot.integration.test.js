@@ -82,10 +82,18 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage'])('student p
   jest.spyOn(ai, 'streamResponse').mockImplementation(async function* (session, prompt) {
     if (session.judging && mode === 'judge-outage') throw new Error('judge offline');
     if (session.judging) { judgePrompt = prompt; yield JSON.stringify(report); }
+    else if (prompt === 'Empty reply test') yield '   ';
     else yield 'What about the cost of empty buses?';
   });
   const client = await join(cookie, debateId);
   const peer = group && await join(guestCookie, debateId);
+  if (mode === 'freeform') {
+    const rejected = receive(client, 'ai_turn_complete');
+    client.emit('transcript_direct', { debateId, text: 'Empty reply test' });
+    await expect(rejected).rejects.toThrow('Error generating AI response');
+    const saved = await request(app).get(url).set('Cookie', cookie).expect(200);
+    expect(saved.body.debate.arguments).toHaveLength(0);
+  }
   const event = unavailable ? 'debate_ended' : 'judge_verdict';
   let result;
   for (let i = 1; i <= 6; i++) {
