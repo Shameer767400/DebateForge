@@ -145,3 +145,14 @@ test('HTTP fallback notifies connected students without recording a loss', async
   expect(await ended).toMatchObject({ winner: null, userFinalScore: null });
   expect((await User.findOne({ username: 'pilotfallback' })).losses).toBe(0);
 });
+
+test('admin readiness checks the real scorer route and rejects an outage', async () => {
+  const cookie = await register('readinessuser');
+  await User.updateOne({ username: 'readinessuser' }, { role: 'admin' });
+  const post = jest.spyOn(axios, 'post').mockRejectedValueOnce(new Error('503'))
+    .mockResolvedValueOnce({ data: { logic: 70, clarity: 65, evidence: 60, overall: 65 } });
+  const probe = () => request(app).get('/api/status/ml').set('Cookie', cookie);
+  await probe().expect(503, { status: 'degraded', scoring: 'unavailable' });
+  await probe().expect(200, { status: 'healthy', scoring: 'ready' });
+  expect(post.mock.calls[0][0]).toMatch(/\/scorer\/score$/);
+});

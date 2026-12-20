@@ -17,7 +17,7 @@
 const { validTurn } = require('./assessment');
 const axios = require('axios');
 
-const ML_BASE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8001';
+const ML_BASE_URL = (process.env.ML_SERVICE_URL || 'http://localhost:8001').replace(/\/+$/, '');
 
 /**
  * Score a debate argument via the ML service.

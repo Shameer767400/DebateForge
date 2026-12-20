@@ -42,18 +42,9 @@ router.get('/', async (_req, res) => {
   const redisStatus = redis.status();
   const aiStatus = getAIStatus();
 
-  // Check ML service
-  let mlStatus = { status: 'unknown' };
-  try {
-    const axios = require('axios');
-    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8001';
-    const mlRes = await axios.get(`${mlUrl}/health`, { timeout: 5000 });
-    mlStatus = { status: 'healthy', ...mlRes.data };
-  } catch {
-    mlStatus = { status: 'unreachable' };
-  }
-
-  const allHealthy = mongoState === 1 && redisStatus.connected && aiStatus.availableProviders > 0;
+  const mlStatus = await checkScoring();
+  const allHealthy = mongoState === 1 && redisStatus.connected &&
+    aiStatus.availableProviders > 0 && mlStatus.scoring === 'ready';
 
   const emailStatus = {
     provider: process.env.RESEND_API_KEY ? 'resend' : 'smtp_fallback',
@@ -96,7 +87,7 @@ router.get('/ai', (_req, res) => {
  *   get:
  *     tags: [Monitoring]
  *     summary: ML microservice health
- *     description: Pings the Python FastAPI ML service and returns its health.
+ *     description: Checks authenticated scoring with a synthetic argument.
  *     responses:
  *       200:
  *         description: ML service healthy
@@ -104,14 +95,21 @@ router.get('/ai', (_req, res) => {
  *         description: ML service unreachable
  */
 router.get('/ml', async (_req, res) => {
-  try {
-    const axios = require('axios');
-    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8001';
-    const mlRes = await axios.get(`${mlUrl}/health`, { timeout: 5000 });
-    res.json({ status: 'healthy', ...mlRes.data });
-  } catch {
-    res.status(503).json({ status: 'unreachable' });
-  }
+  const ml = await checkScoring();
+  res.status(ml.scoring === 'ready' ? 200 : 503).json(ml);
 });
+
+// Test the same authenticated route used during a turn, without student data or ranking writes.
+async function checkScoring() {
+  const { scoreArgument } = require('../services/scoring.service');
+  const { validTurn } = require('../services/assessment');
+  const result = await scoreArgument({
+    topic: 'Public transport',
+    argument: 'Frequent buses can reduce waiting time because riders have more options.',
+  });
+  return validTurn(result)
+    ? { status: 'healthy', scoring: 'ready' }
+    : { status: 'degraded', scoring: 'unavailable' };
+}
 
 module.exports = router;
