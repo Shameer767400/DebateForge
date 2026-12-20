@@ -37,7 +37,7 @@ const ROUTES = [
       'Simple, transparent pricing for DebateForge. Start free, try the ₹49 24-Hour Pass, or upgrade to Pro for unlimited debates via UPI and cards.',
     noscriptHtml: `
       <main style="max-width:780px;margin:40px auto;font-family:sans-serif;padding:0 16px;">
-        <h1>DebateForge Pricing — Free, ₹49 24-Hour Pass, Pro &amp; Institution Plans</h1>
+        <h1>DebateForge Pricing — Free, ₹49 24-Hour Pass, Pro &amp; Campus Pilot</h1>
         <p>Start free with 5 AI debates/month, grab an instant ₹49 24-Hour Sprint Pass via UPI/Cards for upcoming placement GDs, or unlock unlimited coaching with Pro (₹999/month or ₹7,999/year).</p>
         <p><a href="/">Home</a> · <a href="/gd-topics">Campus GD Topics</a> · <a href="/about">About</a> · <a href="/register">Create Free Account</a></p>
       </main>`,
@@ -91,7 +91,7 @@ const ROUTES = [
   {
     routePath: '/refund-policy',
     title: 'Refund & Cancellation Policy | DebateForge',
-    description: 'DebateForge Refund & Cancellation Policy for prepaid 24-Hour Passes, Pro, and Institution plans processed via Razorpay.',
+    description: 'DebateForge Refund & Cancellation Policy for prepaid 24-Hour Passes and Pro plans processed via Razorpay.',
     noscriptHtml: `
       <main style="max-width:780px;margin:40px auto;font-family:sans-serif;padding:0 16px;">
         <h1>DebateForge Refund &amp; Cancellation Policy</h1>

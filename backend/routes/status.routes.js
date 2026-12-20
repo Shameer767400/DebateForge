@@ -46,7 +46,7 @@ router.get('/', async (_req, res) => {
   let mlStatus = { status: 'unknown' };
   try {
     const axios = require('axios');
-    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8001';
     const mlRes = await axios.get(`${mlUrl}/health`, { timeout: 5000 });
     mlStatus = { status: 'healthy', ...mlRes.data };
   } catch {
@@ -106,7 +106,7 @@ router.get('/ai', (_req, res) => {
 router.get('/ml', async (_req, res) => {
   try {
     const axios = require('axios');
-    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8001';
     const mlRes = await axios.get(`${mlUrl}/health`, { timeout: 5000 });
     res.json({ status: 'healthy', ...mlRes.data });
   } catch {

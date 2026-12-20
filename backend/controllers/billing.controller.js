@@ -61,7 +61,10 @@ async function createOrder(req, res) {
 
     const { planId, billingCycle = 'monthly' } = req.body;
 
-    if (typeof planId !== 'string' || !['pro', 'institution'].includes(planId)) {
+    if (planId === 'institution') {
+      return res.status(403).json({ error: 'Institutional checkout is unavailable during the pilot.' });
+    }
+    if (planId !== 'pro') {
       return res.status(400).json({ error: 'Invalid plan selected' });
     }
 

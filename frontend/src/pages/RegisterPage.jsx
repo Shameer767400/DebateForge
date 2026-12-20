@@ -106,7 +106,11 @@ export default function RegisterPage() {
       if (resolvedRedirect) {
         try { sessionStorage.setItem('df_post_login_redirect', resolvedRedirect); } catch { /* ignore */ }
       }
-      toast.success('Account created! Please check your email for a verification code.');
+      if (res.data.verificationEmailSent === false) {
+        toast.error('Account created, but the code could not be sent. Try Resend or contact support.');
+      } else {
+        toast.success('Account created! Please check your email for a verification code.');
+      }
       navigate(`/verify-email-otp?email=${encodeURIComponent(email)}`);
     } catch (err) {
       const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'Registration failed. Please try again.';

@@ -161,7 +161,7 @@ describe('TurnstileWidget & PricingPage Payment Flows', () => {
 
     expect(screen.getByRole('button', { name: 'Extend Current Pass' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add Time to Pass' })).toBeInTheDocument();
-    expect(screen.getByText(/Available after current 24-Hour Pro Pass pass expires/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Get Institution Plan/i })).not.toBeInTheDocument();
   });
 
   it('completes Razorpay order -> handler -> verify-payment flow cleanly', async () => {
@@ -276,7 +276,7 @@ describe('TurnstileWidget & PricingPage Payment Flows', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard?upgraded=true&plan=day_pass');
   });
 
-  it('exposes #institution anchor card and opens institutional contact modal on Talk to Sales', async () => {
+  it('exposes #institution anchor card and opens institutional contact modal on Ask about a pilot', async () => {
     mockApiGet.mockResolvedValue({ data: { isPaid: false, plan: 'free' } });
     const contactListener = vi.fn();
     window.addEventListener('df:open-contact', contactListener);
@@ -291,7 +291,7 @@ describe('TurnstileWidget & PricingPage Payment Flows', () => {
     await waitFor(() => {
       expect(mockApiGet).toHaveBeenCalledWith('/api/billing/subscription');
     });
-    fireEvent.click(screen.getByRole('button', { name: /Talk to Sales/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Ask about a pilot/i }));
     expect(contactListener).toHaveBeenCalled();
     expect(contactListener.mock.calls[0][0].detail).toEqual({ topic: 'institution' });
     window.removeEventListener('df:open-contact', contactListener);

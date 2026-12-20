@@ -52,7 +52,7 @@ class OpenAIProvider extends BaseProvider {
           axios.post(this.apiUrl, {
             model: this.model,
             messages,
-            max_tokens: 300,
+            max_tokens: session.judging ? 2400 : 300,
             temperature: 0.7,
           }, {
             headers: {

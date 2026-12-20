@@ -5,7 +5,6 @@ import re
 import tempfile
 import time
 
-import google.generativeai as genai
 
 def detect_lang_from_text(text: str) -> str:
     raw = text.strip()
@@ -46,6 +45,7 @@ USE_LOCAL_STT = os.getenv("USE_LOCAL_STT", "false").lower() == "true"
 # Configure Gemini (only if using API mode and GEMINI_API_KEY is present)
 _gemini_key = os.getenv("GEMINI_API_KEY")
 if not USE_LOCAL_STT and _gemini_key:
+    import google.generativeai as genai
     genai.configure(api_key=_gemini_key)
 
 # ── Local Whisper model (lazy singleton) ──
@@ -142,6 +142,8 @@ async def _transcribe_gemini(audio_bytes: bytes, topic: str = "", mime_type: str
     start = time.time()
 
     try:
+        if not _gemini_key:
+            raise RuntimeError('Gemini transcription is not configured')
         model = genai.GenerativeModel("gemini-2.0-flash")
 
         # Map typical content types to standard ones supported by Gemini API

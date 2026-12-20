@@ -65,10 +65,11 @@ async function sendViaSmtp({ to, subject, html }) {
     subject,
     html,
   });
+  if (!info.accepted?.length) throw new Error('SMTP did not accept the message');
   return info;
 }
 
-/* ── Main sendMail: Resend → SMTP → non-secret fallback log ── */
+/* ── Main sendMail: Resend → SMTP ── */
 async function sendMail({ to, subject, html }) {
   // 1. Try Resend (HTTP — works on Render free tier)
   if (process.env.RESEND_API_KEY) {
@@ -95,7 +96,7 @@ async function sendMail({ to, subject, html }) {
     // eslint-disable-next-line no-console
     console.warn(`[EMAIL] Delivery skipped (no working provider configured) for subject="${subject}"`);
   }
-  return { accepted: [to], fallback: true };
+  throw new Error('No email provider accepted the message');
 }
 
 /* ── OTP Verification Email ── */

@@ -305,6 +305,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
     const UtteranceCtor = typeof window !== 'undefined' ? window.SpeechSynthesisUtterance : null;
     if (!synth || !UtteranceCtor) {
+      onEventRef.current?.('voice_unavailable');
       ttsQueueRef.current = [];
       clearTTSTimers();
       setIsAISpeaking(false);
@@ -364,7 +365,9 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
 
     utterance.onend = finishUtterance;
     utterance.onerror = (e) => {
-      console.error('[TTS Error]:', e);
+      if (currentGen === ttsGenerationRef.current && !['canceled', 'interrupted'].includes(e.error)) {
+        onEventRef.current?.('voice_unavailable');
+      }
       finishUtterance();
     };
 
@@ -404,7 +407,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
       }
       synth.speak(utterance);
     } catch (err) {
-      console.error('[TTS speak failed]:', err);
+      onEventRef.current?.('voice_unavailable');
       finishUtterance();
     }
   }, [clearTTSTimers, stopAllTTS]);

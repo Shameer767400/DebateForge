@@ -118,7 +118,8 @@ describe('useDebateSocket TTS queue & hang recovery', () => {
   });
 
   it('recovers from utterance.onerror and hangs where Chrome never fires onend', () => {
-    const { result } = renderHook(() => useDebateSocket('debate-2', { preferredLang: 'en' }));
+    const onEvent = vi.fn();
+    const { result } = renderHook(() => useDebateSocket('debate-2', { preferredLang: 'en', onEvent }));
 
     act(() => {
       handlers.ai_text_chunk({ text: 'First sentence finishes. Second sentence hangs.', turnId: 't-2' });
@@ -136,6 +137,8 @@ describe('useDebateSocket TTS queue & hang recovery', () => {
     expect(spokenUtterances.length).toBe(2);
     expect(spokenUtterances[1].text).toBe('Second sentence hangs.');
     expect(result.current.isAISpeaking).toBe(true);
+
+    expect(onEvent).toHaveBeenCalledWith('voice_unavailable');
 
     // Simulate Chrome hanging forever on chunk 2 (no onend/onerror ever fired)
     act(() => {

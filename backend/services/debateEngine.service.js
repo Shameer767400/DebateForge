@@ -95,7 +95,7 @@ async function finalizeDebate(userId, debateId, winner, durationSecs = 0, tzOffs
   if (!debate) throw new Error('Debate not found');
   if (debate.endedAt) return debate;
 
-  const avgScore = debate.getAverageScore();
+  const avgScore = debate.judgeScore.userScore;
 
   await Debate.findByIdAndUpdate(debateId, {
     winner, userFinalScore: avgScore, durationSecs, endedAt: new Date(), status: 'completed',
@@ -140,7 +140,7 @@ async function finalizeDebate(userId, debateId, winner, durationSecs = 0, tzOffs
 
 async function getDebateStats(userId) {
   const [total, wins, losses, draws] = await Promise.all([
-    Debate.countDocuments({ userId }),
+    Debate.countDocuments({ userId, winner: { $ne: null } }),
     Debate.countDocuments({ userId, winner: 'user' }),
     Debate.countDocuments({ userId, winner: 'ai' }),
     Debate.countDocuments({ userId, winner: 'draw' }),

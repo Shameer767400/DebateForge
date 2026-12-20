@@ -2,7 +2,7 @@
  * @fileoverview PricingPage — DebateForge SaaS Pricing
  *
  * 4-tier pricing (INR):
- *   Free (₹0) → Pro (₹999/mo) → Institution (₹24,999/mo) → Enterprise (Custom)
+ *   Free (₹0) → Pro (₹999/mo) → Campus pilot inquiries
  *
  * Integrates with Razorpay Checkout via /api/billing/create-order & /api/billing/verify-payment
  * Supports UPI, Credit/Debit Cards, Net Banking, and Wallets.
@@ -44,10 +44,6 @@ const PLANS = [
       { text: 'Fallacy detection', included: true },
       { text: 'Unlimited debates', included: false },
       { text: 'English & Telugu voice debates', included: true },
-      { text: 'All 10+ Indian languages voice synthesis', included: false },
-      { text: 'PDF report cards', included: false },
-      { text: 'Score history & analytics', included: false },
-      { text: 'Institution dashboard', included: false },
     ],
   },
   {
@@ -66,12 +62,8 @@ const PLANS = [
       { text: '24 hours unlimited AI debates', included: true },
       { text: 'All debate formats (Oxford, GD, LD)', included: true },
       { text: 'Real-time fallacy detection & scoring', included: true },
-      { text: 'Full PDF report cards', included: true },
       { text: 'Custom AI opponent personas', included: true },
-      { text: 'Instant activation via UPI & Cards', included: true },
       { text: 'One-time charge (no recurring commitment)', included: true },
-      { text: 'Long-term analytics history', included: false },
-      { text: 'Institution dashboard', included: false },
     ],
   },
   {
@@ -88,57 +80,8 @@ const PLANS = [
     features: [
       { text: 'Unlimited AI debates', included: true },
       { text: 'All debate formats (Oxford, LD, Parliamentary)', included: true },
-      { text: 'Priority AI & voice synthesis', included: true },
-      { text: 'Full PDF report cards', included: true },
       { text: 'Score history & trend analytics', included: true },
-      { text: 'Priority AI queue', included: true },
-      { text: 'All 10 Indian languages', included: true },
       { text: 'Custom AI personas', included: true },
-      { text: 'Institution dashboard', included: false },
-    ],
-  },
-  {
-    id: 'institution',
-    name: 'Institution',
-    tagline: 'For schools, coaching institutes & clubs',
-    monthlyPrice: 24999,
-    yearlyPrice: 199999,
-    color: '#00aaff',
-    accent: 'rgba(0, 170, 255, 0.12)',
-    cta: 'Get Institution Plan',
-    ctaAction: 'checkout',
-    features: [
-      { text: 'Everything in Pro (up to 50 seats)', included: true },
-      { text: 'Organization admin dashboard', included: true },
-      { text: 'Student progress reports', included: true },
-      { text: 'Custom topic libraries', included: true },
-      { text: 'Tournament mode (student vs student)', included: true },
-      { text: 'Bulk user management', included: true },
-      { text: 'CSV export for reports', included: true },
-      { text: 'Priority email support', included: true },
-      { text: 'SSO (Google Workspace / Azure AD)', included: false },
-    ],
-  },
-  {
-    id: 'enterprise',
-    name: 'Enterprise',
-    tagline: 'For universities, law firms & corporates',
-    monthlyPrice: null,
-    yearlyPrice: null,
-    color: '#ffcc00',
-    accent: 'rgba(255, 204, 0, 0.10)',
-    cta: 'Contact Sales',
-    ctaAction: 'contact',
-    features: [
-      { text: 'Everything in Institution (unlimited seats)', included: true },
-      { text: 'SSO (SAML, Google, Microsoft)', included: true },
-      { text: 'LMS integration (Moodle, Canvas, Blackboard)', included: true },
-      { text: 'White-label option', included: true },
-      { text: 'Custom AI debate personas', included: true },
-      { text: 'Dedicated account manager', included: true },
-      { text: 'Custom SLA terms', included: true },
-      { text: 'On-premise deployment option', included: true },
-      { text: 'Custom analytics & reporting API', included: true },
     ],
   },
 ];
@@ -157,12 +100,8 @@ const FAQ = [
     a: 'Each debate session — regardless of length or number of rounds — counts as one debate. The free tier gives you 5 per month to try all core features.',
   },
   {
-    q: 'How does Institution billing work?',
-    a: 'You pay one flat fee for up to 50 seats. Users within your organization share that quota. Additional seats are available upon request.',
-  },
-  {
-    q: 'Do you offer discounts for students?',
-    a: 'Yes — verified students get special discounts with a valid student ID or educational email. Contact us at support@debateforge.tech.',
+    q: 'Can my college join the pilot?',
+    a: 'Contact us to discuss a practice group. Campus licenses, seat management and organization dashboards are unavailable during the pilot.',
   },
   {
     q: 'What payment methods do you accept?',
@@ -790,18 +729,18 @@ export default function PricingPage() {
       </section>
 
       {/* ── ENTERPRISE CTA ── */}
-      <section className="pricing-enterprise-cta">
+      <section id="institution" className="pricing-enterprise-cta">
         <div className="enterprise-cta-content">
-          <h2 className="enterprise-cta-title">Need a custom solution?</h2>
+          <h2 className="enterprise-cta-title">Interested in a campus pilot?</h2>
           <p className="enterprise-cta-sub">
-            Large universities, law firms, and corporate L&D teams get custom pricing, dedicated support, and SSO.
+            Ask about student practice groups. Institutional subscriptions are currently unavailable.
           </p>
           <button
             className="enterprise-cta-btn"
             onClick={() => window.dispatchEvent(new CustomEvent('df:open-contact', { detail: { topic: 'institution' } }))}
             id="pricing-contact-sales"
           >
-            Talk to Sales →
+            Ask about a pilot →
           </button>
         </div>
       </section>

@@ -240,7 +240,7 @@ export default function DashboardPage() {
   });
 
   /* ── score trend data (last 20) ── */
-  const trendData = history.slice(0, 20).reverse().map((d, i) => ({
+  const trendData = history.filter(d => d.userFinalScore != null).slice(0, 20).reverse().map((d, i) => ({
     n:        i + 1,
     Score:    d.userFinalScore ?? 0,
   }));
@@ -629,7 +629,7 @@ export default function DashboardPage() {
                         </span>
                       </td>
                       <td>
-                        <ResultPill result={isWin ? 'win' : isLoss ? 'loss' : d.winner === 'draw' ? 'draw' : undefined} />
+                        <ResultPill result={isWin ? 'win' : isLoss ? 'loss' : d.winner === 'draw' ? 'draw' : d.endedAt ? 'Unranked' : 'In progress'} />
                       </td>
                       <td className="td-score">
                         {d.userFinalScore ?? '—'}

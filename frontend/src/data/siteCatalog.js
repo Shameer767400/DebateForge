@@ -18,7 +18,7 @@ export const SITE_ROUTES_CATALOG = [
     keywords: 'group discussion tcs infosys accenture wipro mba placement for against points telugu',
   },
   {
-    title: 'Pricing & Passes (24h Pass ₹49, Pro, Institution)',
+    title: 'Pricing & Passes (24h Pass ₹49, Pro, Campus Pilot)',
     path: '/pricing',
     category: 'Billing',
     keywords: 'pricing plans pro 24 hour pass upi razorpay college institution enterprise',

@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const crypto = require('crypto');
 const { User, Topic, Debate } = require('../models');
 const { updateStreak } = require('../services/streak.service');
-const debateEngine = require('../services/debateEngine.service');
+const { closeUnranked } = require('../services/assessment');
 const redisClient = require('../config/redis');
 const { stripHtml } = require('../utils/sanitize');
 
@@ -378,14 +378,10 @@ async function endDebate(req, res) {
     if (!mongoose.Types.ObjectId.isValid(debateId)) {
       return res.status(400).json({ error: 'Invalid debate ID' });
     }
-    const { durationSecs, tzOffsetMinutes } = req.body;
+    const { durationSecs } = req.body;
     const safeDurationSecs = typeof durationSecs === 'number' && Number.isFinite(durationSecs)
       ? Math.min(86400, Math.max(0, Math.round(durationSecs)))
       : 0;
-    const tzOffset = typeof tzOffsetMinutes === 'number' && Number.isFinite(tzOffsetMinutes)
-      ? Math.min(840, Math.max(-840, Math.round(tzOffsetMinutes)))
-      : 0;
-
     const debate = await Debate.findOne({ _id: debateId, userId: req.user.id });
     if (!debate) {
       return res.status(404).json({ error: 'Debate not found' });
@@ -395,38 +391,16 @@ async function endDebate(req, res) {
       return res.status(400).json({ error: 'Debate already ended' });
     }
 
-    // Determine winner securely:
-    // If debate already has a judge verdict (from the WebSocket AI judge), use it.
-    // Otherwise, this is a forfeit or early exit via HTTP endpoint, so force 'ai' as winner.
-    let resolvedWinner = 'ai';
-    if (debate.judgeScore && debate.judgeScore.winner) {
-      resolvedWinner = debate.judgeScore.winner;
-    }
-
-    const result = await debateEngine.finalizeDebate(req.user.id, debateId, resolvedWinner, safeDurationSecs, tzOffset);
-
-    const io = req.app.get('io');
-    if (io) {
-      io.to(debateId).emit('debate_ended', {
-        winner: resolvedWinner,
-        userFinalScore: result.avgScore,
-        endedByHost: true,
-        message: 'The host has ended the Group Discussion session.',
-      });
-    }
-
-    return res.status(200).json({
-      winner: resolvedWinner,
-      userFinalScore: result.avgScore,
-      newElo: result.newElo,
-      streak: {
-        current: result.freshUser.streak?.current || 0,
-        longest: result.freshUser.streak?.longest || 0,
-        milestoneReached: result.streakResult.milestoneReached,
-        freezeUsed: result.streakResult.freezeUsed,
-      },
-      message: 'Debate ended',
-    });
+    // A client timeout supplies no evidence for a ranked result.
+    const closed = await closeUnranked(Debate, debateId, req.user.id, safeDurationSecs);
+    if (!closed) return res.status(409).json({ error: 'Debate already finishing' });
+    await redisClient.del('session:' + debateId).catch(() => {});
+    const summary = {
+      winner: null, userFinalScore: null, endedByHost: true,
+      message: 'Practice saved without a judge report. Ranking unchanged.',
+    };
+    req.app.get('io')?.to(debateId).emit('debate_ended', summary);
+    return res.status(200).json(summary);
   } catch (error) {
     if (error.message === 'Debate not found' || error.message === 'User not found') {
       return res.status(404).json({ error: error.message });

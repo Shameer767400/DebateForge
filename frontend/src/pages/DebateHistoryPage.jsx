@@ -24,7 +24,7 @@ function generateReportHTML(debate) {
   const score = debate.userFinalScore ?? '—';
   const isWin = debate.winner === 'user';
   const isLoss = debate.winner === 'ai';
-  const winnerLabel = isWin ? '🏆 YOU WIN' : isLoss ? '🤖 AI WINS' : '🤝 DRAW';
+  const winnerLabel = isWin ? '🏆 YOU WIN' : isLoss ? '🤖 AI WINS' : debate.winner === 'draw' ? '🤝 DRAW' : 'UNRANKED';
   const winnerColor = isWin ? '#00ff87' : isLoss ? '#ff3366' : '#ffcc00';
 
   const argRows = (debate.arguments ?? []).map((arg, i) => {
@@ -130,6 +130,7 @@ function timeAgo(date) {
 }
 
 function ResultBadge({ winner }) {
+  if (!winner) return <span>Unranked</span>;
   if (winner === 'user') return (
     <span style={{ color: '#00ff87', fontWeight: 700, fontSize: '0.82rem', letterSpacing: '1px' }}>🏆 WIN</span>
   );
@@ -327,17 +328,17 @@ export default function DebateHistoryPage() {
                             🖨️ Print Report
                           </button>
                           <CopyButton
-                            text={`DebateForge Report — "${detail.topicSnapshot || 'Debate'}"\nResult: ${detail.winner === 'user' ? 'WIN' : detail.winner === 'ai' ? 'LOSS' : 'DRAW'} | Score: ${detail.userFinalScore ?? '—'} | Format: ${(detail.format || 'freeform').replace(/_/g, ' ')}`}
+                            text={`DebateForge Report — "${detail.topicSnapshot || 'Debate'}"\nResult: ${detail.winner === 'user' ? 'WIN' : detail.winner === 'ai' ? 'LOSS' : detail.winner === 'draw' ? 'DRAW' : 'UNRANKED'} | Score: ${detail.userFinalScore ?? '—'} | Format: ${(detail.format || 'freeform').replace(/_/g, ' ')}`}
                             label="Copy Summary"
                             className="action-btn"
                           />
-                          <button
+                          {detail.winner && detail.userFinalScore != null && <button
                             onClick={() => setShareDebate(detail)}
                             className="action-btn action-btn--share"
                             style={{ background: 'rgba(0, 255, 135, 0.12)', color: '#00ff87', borderColor: 'rgba(0, 255, 135, 0.3)' }}
                           >
                             📤 Share Score
-                          </button>
+                          </button>}
                           <button
                             onClick={() => navigate('/lobby')}
                             className="action-btn action-btn--again"

@@ -126,6 +126,13 @@ describe('Billing Controller Unit Tests (Mocked Sessions)', () => {
       expect(res._data.error).toContain('not configured');
     });
 
+    it('blocks institutional checkout before creating an order', async () => {
+      jest.spyOn(razorpayService, 'isConfigured').mockReturnValue(true);
+      const { req, res } = createMockReqRes({ body: { planId: 'institution' } });
+      await createOrder(req, res);
+      expect(res.statusCode).toBe(403);
+    });
+
     it('returns 400 if planId is invalid', async () => {
       jest.spyOn(razorpayService, 'isConfigured').mockReturnValue(true);
       const { req, res } = createMockReqRes({

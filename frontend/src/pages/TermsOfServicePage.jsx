@@ -57,7 +57,7 @@ export default function TermsOfServicePage() {
         <div className="legal-section">
           <h2>4. Paid Plans, Prepaid Billing &amp; Refunds</h2>
           <p>
-            Paid consumer passes (24-Hour Pass, Pro Monthly/Yearly, Institution Monthly/Yearly) are billed
+            Paid consumer passes (24-Hour Pass, Pro Monthly/Yearly) are billed
             transparently in INR via Razorpay as one-time prepaid passes with no hidden fees or automatic
             recurring mandates. Refunds and duplicate/failed transaction reversals are governed strictly by our{' '}
             <Link to="/refund-policy" className="legal-link">Refund &amp; Cancellation Policy</Link>.

@@ -63,7 +63,7 @@ const FORMATS = {
       { key: 'rebuttal',           name: 'Group Cross-Debate',       turnsEach: 2, timeLimit: 90 },
       { key: 'cross_examination',  name: 'Challenge & Interjection', turnsEach: 2, timeLimit: 60 },
       { key: 'closing',            name: 'Consensus & Summary',      turnsEach: 1, timeLimit: 90 },
-      { key: 'judging',            name: 'Recruiter Evaluation',     turnsEach: 0, timeLimit: 0  },
+      { key: 'judging',            name: 'Practice Feedback',     turnsEach: 0, timeLimit: 0  },
     ],
   },
 };

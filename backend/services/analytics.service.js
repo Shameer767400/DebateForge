@@ -24,7 +24,7 @@ const { Debate, User } = require('../models');
  * @returns {Promise<Object>} Aggregate stats including win rate, score trends, etc.
  */
 async function getUserAnalytics(userId) {
-  const debates = await Debate.find({ userId, status: 'completed' })
+  const debates = await Debate.find({ userId, status: 'completed', winner: { $ne: null } })
     .sort({ createdAt: -1 })
     .limit(50)
     .lean();
@@ -52,9 +52,9 @@ async function getUserAnalytics(userId) {
     .map(a => a.scores);
 
   const avgScores = {
-    logic: _avg(allScores.map(s => s.logic).filter(Boolean)),
-    evidence: _avg(allScores.map(s => s.evidence).filter(Boolean)),
-    clarity: _avg(allScores.map(s => s.clarity).filter(Boolean)),
+    logic: _avg(allScores.map(s => s.logic).filter(Number.isFinite)),
+    evidence: _avg(allScores.map(s => s.evidence).filter(Number.isFinite)),
+    clarity: _avg(allScores.map(s => s.clarity).filter(Number.isFinite)),
   };
 
   // Score trend: compare last 5 debates vs previous 5

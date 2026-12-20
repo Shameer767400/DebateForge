@@ -1,0 +1,139 @@
+// Real HTTP, Socket.IO, MongoDB and in-process session store. Only external AI/ML is stubbed.
+const request = require('supertest');
+const { io } = require('socket.io-client');
+const { app, server } = require('../server');
+const { User } = require('../models');
+const initWebSocket = require('../websocket');
+const ai = require('../services/aiOrchestrator.service');
+const axios = require('axios');
+
+let hub;
+const clients = [];
+beforeAll(async () => {
+  hub = initWebSocket(server);
+  app.set('io', hub);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+});
+afterEach(() => {
+  clients.splice(0).forEach(client => client.disconnect());
+  jest.restoreAllMocks();
+});
+afterAll(async () => { await new Promise(resolve => hub.close(resolve)); });
+
+function receive(client, event) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => fail(new Error('Timeout waiting for ' + event)), 5000);
+    function cleanup() {
+      clearTimeout(timer);
+      client.off('error', fail).off('connect_error', fail).off(event, done);
+    }
+    function fail(err) { cleanup(); reject(new Error(err.message)); }
+    function done(value) { cleanup(); resolve(value); }
+    client.once('error', fail).once('connect_error', fail).once(event, done);
+  });
+}
+
+async function register(username) {
+  const response = await request(app).post('/api/auth/register')
+    .send({ username, email: username + '@example.com', password: 'SecurePass1!' }).expect(201);
+  return response.headers['set-cookie'].map(v => v.split(';')[0]).join('; ');
+}
+
+async function join(cookie, debateId) {
+  const client = io('http://127.0.0.1:' + server.address().port, {
+    extraHeaders: { Cookie: cookie }, transports: ['websocket'], reconnection: false,
+  });
+  clients.push(client);
+  const joined = receive(client, 'debate_joined');
+  client.emit('join_debate', { debateId });
+  await joined;
+  return client;
+}
+
+test.each(['freeform', 'group_discussion', 'outage', 'judge-outage'])('student pilot from registration through saved history: %s', async mode => {
+  const unavailable = mode.endsWith('outage');
+  const group = mode === 'group_discussion';
+  const cookie = await register('pilotstudent');
+  const host = await User.findOne({ username: 'pilotstudent' });
+  const start = await request(app).post('/api/debates/start').set('Cookie', cookie)
+    .send({ customTopic: 'Cities should fund public transport', side: 'for',
+      difficulty: 'beginner', format: group ? mode : 'freeform' }).expect(201);
+  const { debateId, roomCode } = start.body;
+  const url = '/api/debates/' + debateId;
+  const report = { winner: 'user', userScore: 76, aiScore: 68, feedback: 'Compare the costs per trip.' };
+  let guestCookie;
+  if (group) {
+    guestCookie = await register('pilotguest');
+    await request(app).post('/api/debates/join-gd').set('Cookie', guestCookie).send({ roomCode }).expect(200);
+    await request(app).post(url + '/start-gd').set('Cookie', cookie).send({}).expect(200);
+    const guest = await User.findOne({ username: 'pilotguest' });
+    report.participantVerdicts = { [host.id]: { ...report }, [guest.id]: { ...report, userScore: 71 } };
+  }
+  jest.spyOn(axios, 'get').mockResolvedValue({ data: {} });
+  jest.spyOn(axios, 'post').mockImplementation(async endpoint => {
+    if (endpoint.endsWith('/transcription/transcribe')) return { data: { text: 'A bus carries more people.', language: 'en' } };
+    if (endpoint.endsWith('/scorer/score')) {
+      if (mode === 'outage') throw new Error('scorer down');
+      return { data: { logic: 80, evidence: 70, clarity: 75, overall: 75 } };
+    }
+    return { data: { detected: false } };
+  });
+  let judgePrompt;
+  jest.spyOn(ai, 'streamResponse').mockImplementation(async function* (session, prompt) {
+    if (session.judging && mode === 'judge-outage') throw new Error('judge offline');
+    if (session.judging) { judgePrompt = prompt; yield JSON.stringify(report); }
+    else yield 'What about the cost of empty buses?';
+  });
+  const client = await join(cookie, debateId);
+  const peer = group && await join(guestCookie, debateId);
+  const event = unavailable ? 'debate_ended' : 'judge_verdict';
+  let result;
+  for (let i = 1; i <= 6; i++) {
+    const speaker = group && i % 2 === 0 ? peer : client;
+    if (i === 6) result = receive(client, event);
+    // Broadcast delivery order differs across sockets. Drain both before switching speakers.
+    const turn = Promise.all(clients.map(c => receive(c, 'ai_turn_complete')));
+    if (i === 1) {
+      speaker.emit('audio_chunk', { debateId, chunk: Buffer.alloc(2000) });
+      speaker.emit('audio_end', { debateId });
+    } else speaker.emit('transcript_direct', { debateId, text: 'Passenger capacity argument ' + i });
+    for (const ack of await turn) {
+      expect(ack.round).toBe(i + 1);
+      expect(ack.judging).toBe(i === 6);
+    }
+  }
+  const verdict = await result;
+  const { body: { debate } } = await request(app).get(url).set('Cookie', cookie).expect(200);
+  expect(debate.arguments).toHaveLength(12);
+  expect(debate.arguments[0].content).toBe('A bus carries more people.');
+  const history = await request(app).get('/api/debates/history').set('Cookie', cookie).expect(200);
+  expect(history.body.debates[0].userFinalScore).toBe(unavailable ? null : 76);
+  const updated = await User.findById(host.id);
+  if (unavailable) {
+    expect(judgePrompt).toBeUndefined();
+    expect(verdict.winner).toBeNull();
+    expect(updated.eloRating).toBe(host.eloRating);
+    if (mode === 'outage') expect(updated.totalScoredTurns).toBe(host.totalScoredTurns);
+  } else {
+    expect(judgePrompt).toContain('Passenger capacity argument 6');
+    expect(verdict.userScore).toBe(76);
+    expect(updated.wins).toBe(1);
+    if (group) expect(debate.participants[1].judgeScoreSnapshot.userScore).toBe(71);
+  }
+  const replay = receive(client, event);
+  client.emit('end_debate', { debateId });
+  expect((await replay).winner).toBe(verdict.winner);
+  expect((await User.findById(host.id)).wins).toBe(updated.wins);
+});
+
+test('HTTP fallback notifies connected students without recording a loss', async () => {
+  const cookie = await register('pilotfallback');
+  const { body: { debateId } } = await request(app).post('/api/debates/start').set('Cookie', cookie)
+    .send({ customTopic: 'Public transport', side: 'for', difficulty: 'beginner' }).expect(201);
+  jest.spyOn(axios, 'get').mockResolvedValue({ data: {} });
+  const client = await join(cookie, debateId);
+  const ended = receive(client, 'debate_ended');
+  await request(app).post('/api/debates/' + debateId + '/end').set('Cookie', cookie).send({}).expect(200);
+  expect(await ended).toMatchObject({ winner: null, userFinalScore: null });
+  expect((await User.findOne({ username: 'pilotfallback' })).losses).toBe(0);
+});

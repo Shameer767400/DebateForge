@@ -14,9 +14,10 @@
  * @module services/scoring.service
  */
 
+const { validTurn } = require('./assessment');
 const axios = require('axios');
 
-const ML_BASE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const ML_BASE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8001';
 
 /**
  * Score a debate argument via the ML service.
@@ -42,10 +43,11 @@ async function scoreArgument({ argument, topic, context = [], turnNumber = 1 }) 
         : {},
     });
 
+    if (!validTurn(response.data)) throw new Error('Invalid score response');
     return response.data;
   } catch (e) {
     console.warn(`[SCORING] ML scorer unavailable: ${e.message}`); // eslint-disable-line no-console
-    return _fallbackScore(argument);
+    return { unavailable: true };
   }
 }
 
@@ -91,28 +93,6 @@ function calculateTrend(args, windowSize = 3) {
   if (recentAvg > prevAvg + 5) return 'improving';
   if (recentAvg < prevAvg - 5) return 'declining';
   return 'stable';
-}
-
-/**
- * Fallback scoring when ML service is unavailable.
- * Uses basic heuristics instead of the full NLP pipeline.
- */
-function _fallbackScore(argument) {
-  const words = argument.split(/\s+/).length;
-  const sentences = argument.split(/[.!?]+/).filter(Boolean).length;
-
-  return {
-    logic: Math.min(70, 40 + sentences * 5),
-    evidence: Math.min(60, 30 + (argument.match(/\d/g) || []).length * 10),
-    clarity: Math.min(80, words > 10 && words < 100 ? 65 : 45),
-    overall: 50,
-    feedback: {
-      logic: 'ML service unavailable — basic scoring applied',
-      evidence: 'ML service unavailable — basic scoring applied',
-      clarity: 'ML service unavailable — basic scoring applied',
-    },
-    sentiment: {},
-  };
 }
 
 module.exports = {

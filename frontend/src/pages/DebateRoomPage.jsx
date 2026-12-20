@@ -322,7 +322,7 @@ export default function DebateRoomPage() {
   const [debateInfo,     setDebateInfo]     = useState(null);
   const [phase,          setPhase]          = useState('user_turn');
   const [messages,       setMessages]       = useState([]);
-  const [currentScores,  setCurrentScores]  = useState({ logic: 0, evidence: 0, clarity: 0 });
+  const [currentScores,  setCurrentScores]  = useState({});
   const [fallacyAlert,   setFallacyAlert]   = useState(null);
   const [fallacyHistory, setFallacyHistory] = useState([]);
   const [round,          setRound]          = useState(1);
@@ -517,11 +517,8 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
 
       /* Live score update after ML scoring */
       case 'scores_update':
-        setCurrentScores({
-          logic:    data.logic    ?? 0,
-          evidence: data.evidence ?? 0,
-          clarity:  data.clarity  ?? 0,
-        });
+        setCurrentScores(data);
+        if (data.unavailable) break;
         /* Attach scores to the most recent user message */
         setMessages((prev) => {
           const last = [...prev].reverse().find((m) => m.speaker === 'user');
@@ -620,6 +617,11 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
           });
         });
         setRound(data.round ?? ((r) => r + 1));
+        if (data.judging) {
+          endEmittedRef.current = true;
+          setIsEvaluating(true);
+          break;
+        }
         setPhase('user_turn');
         setTimerKey((k) => k + 1);
         playDing();
@@ -630,7 +632,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
       case 'debate_ended':
         setIsEvaluating(false);
         setDebateInfo((prev) => prev ? { ...prev, status: 'completed' } : prev);
-        setEndResult(data || { winner: 'ai' });
+        setEndResult(data || { winner: null });
         setPhase('ended');
         if (data?.message) toast.info(data.message);
         break;
@@ -726,6 +728,11 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
         toast.success('🚀 Group Discussion started! Round 1 is live.');
         break;
 
+      case 'voice_unavailable':
+        setVoiceEnabled(false);
+        toast.info('Voice playback failed. Text practice is still available. You can retry in Voice settings.');
+        break;
+
       case 'error':
         console.error('[DebateRoom] socket error:', data);
         if (data?.message) toast.error(data.message);
@@ -797,8 +804,8 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 setJudgeVerdict(savedVerdict);
               } else {
                 setEndResult({
-                  winner: data.winner || 'ai',
-                  userFinalScore: data.userFinalScore ?? 0,
+                  winner: data.winner ?? null,
+                  userFinalScore: data.userFinalScore ?? null,
                   forfeit: true,
                 });
               }
@@ -872,8 +879,8 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
             setJudgeVerdict(personalVerdict);
           } else {
             setEndResult((prev) => prev || {
-              winner: fresh.winner || 'ai',
-              userFinalScore: fresh.userFinalScore ?? 0,
+              winner: fresh.winner ?? null,
+              userFinalScore: fresh.userFinalScore ?? null,
               endedByHost: true,
             });
           }
@@ -933,8 +940,8 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
         if (savedVerdict.winner === 'user') setShowConfetti(true);
       } else {
         setEndResult({
-          winner: fresh.winner || 'ai',
-          userFinalScore: fresh.userFinalScore ?? 0,
+          winner: fresh.winner ?? null,
+          userFinalScore: fresh.userFinalScore ?? null,
           forfeit: true,
         });
       }
@@ -951,9 +958,10 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
         if (applyCompletedDebate(fresh)) return;
 
         const elapsed = Date.now() - startedAt;
+        // Let queued judges finish before closing the session as unranked.
         const shouldUseHttpFallback =
-          !fallbackEndAttemptedRef.current &&
-          ((!endEmittedRef.current && elapsed > 4000) || elapsed > 25000);
+          canEndDebate && !fallbackEndAttemptedRef.current &&
+          ((!endEmittedRef.current && elapsed > 4000) || elapsed > 150_000);
 
         if (shouldUseHttpFallback) {
           fallbackEndAttemptedRef.current = true;
@@ -966,8 +974,8 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
             const freshAfterEnd = recheck?.data?.debate ?? recheck?.data;
             if (!applyCompletedDebate(freshAfterEnd)) {
               setEndResult({
-                winner: endRes.data?.winner || 'ai',
-                userFinalScore: endRes.data?.userFinalScore ?? 0,
+                winner: endRes.data?.winner ?? null,
+                userFinalScore: endRes.data?.userFinalScore ?? null,
                 forfeit: true,
                 message: endRes.data?.message || 'Debate ended.',
               });
@@ -992,7 +1000,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
       clearInterval(pollTimer);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debateId, isEvaluating, judgeVerdict, endResult, connected, endDebate]);
+  }, [debateId, isEvaluating, judgeVerdict, endResult, connected, endDebate, canEndDebate]);
 
   /* ── Auto-redirect only for non-host GD guests whose host ended the table ── */
   useEffect(() => {
@@ -1891,14 +1899,15 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
 
           {/* Score rings */}
           <div className="scores-section">
-            <div className="panel-section-title">Argument Scores</div>
+            <div className="panel-section-title">Practice scores</div>
+            {currentScores.unavailable && <p role="status">Scoring unavailable. This session is unranked.</p>}
             {[
               { key: 'logic',    label: 'Logic',    color: 'var(--accent-user)',  cls: 'score-pill--logic' },
               { key: 'evidence', label: 'Evidence', color: 'var(--accent-blue)',  cls: 'score-pill--evidence' },
               { key: 'clarity',  label: 'Clarity',  color: 'var(--accent-score)', cls: 'score-pill--clarity' },
             ].map(({ key, label, color }) => {
-              const val = currentScores[key] ?? 0;
-              const offset = SCORE_C - (val / 100) * SCORE_C;
+              const val = currentScores[key];
+              const offset = SCORE_C - ((val ?? 0) / 100) * SCORE_C;
               return (
                 <div key={key} className="score-ring-row">
                   <div className="score-ring-wrap">
@@ -1915,12 +1924,12 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                       />
                     </svg>
                     <div className="score-ring-val" style={{ color }}>
-                      {val}
+                      {val ?? '—'}
                     </div>
                   </div>
                   <div className="score-label-col">
                     <span className="score-name">{label}</span>
-                    <span className="score-number" style={{ color }}>{val}</span>
+                    <span className="score-number" style={{ color }}>{val ?? '—'}</span>
                   </div>
                 </div>
               );
@@ -1984,7 +1993,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
             </div>
             <div className="judge-header">⚖️ Calculating Your Score…</div>
             <p className="judge-evaluating-text">
-              Our AI Judge is reviewing your arguments, logic, evidence, and fallacies to build your report card.
+              Your transcript is saved. Feedback can take up to two and a half minutes when several debates finish together.
             </p>
           </div>
         </div>
@@ -1995,6 +2004,9 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
         <div className="judge-overlay" role="dialog" aria-modal="true" aria-label="Debate summary">
           <div className="judge-card">
             <div className="judge-header">📊 Debate Summary</div>
+            {!endResult.winner ? (
+              <p role="status">Unranked practice · No final score or ranking change</p>
+            ) : <>
             <div className={`judge-winner judge-winner--${endResult.winner || 'ai'}`}>
               {endResult.winner === 'user' ? '🏆 You Win!' :
                endResult.winner === 'draw' ? '🤝 Draw' : '🤖 AI Wins'}
@@ -2002,15 +2014,16 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
             <div className="judge-scores">
               <div className="judge-score-col">
                 <span className="judge-score-number judge-score-number--user">
-                  {endResult.userFinalScore ?? 0}
+                  {endResult.userFinalScore ?? '—'}
                 </span>
                 <span className="judge-score-label">{user?.username || 'You'}</span>
               </div>
             </div>
+            </>}
             <div className="judge-feedback">
               <div className="judge-feedback-title">Summary</div>
               <div className="judge-feedback-text">
-                {endResult.message || 'Debate ended early before a full AI Judge report card could be generated. Complete at least one full exchange for detailed judge feedback.'}
+                {endResult.message || 'A complete assessment was unavailable. You can review your transcript in history.'}
               </div>
             </div>
             <div className="judge-actions">
@@ -2101,60 +2114,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
               </div>
             )}
 
-            {/* GD Placement Recruiter Verdict */}
-            {judgeVerdict.gdVerdict && (
-              <div className="judge-gd-card" style={{
-                background: 'linear-gradient(135deg, rgba(14, 25, 45, 0.95), rgba(7, 12, 22, 0.95))',
-                border: '1px solid rgba(0, 229, 255, 0.35)',
-                borderRadius: '12px',
-                padding: '16px',
-                margin: '16px 0',
-                textAlign: 'left'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                  <span style={{ fontSize: '0.78rem', letterSpacing: '0.08em', textTransform: 'uppercase', color: '#00e5ff', fontWeight: 700 }}>
-                    🎯 Campus Placement GD Verdict
-                  </span>
-                  <span style={{
-                    padding: '4px 10px',
-                    borderRadius: '20px',
-                    fontSize: '0.82rem',
-                    fontWeight: 800,
-                    background: judgeVerdict.gdVerdict.status === 'SELECTED' ? 'rgba(0, 255, 135, 0.2)' : judgeVerdict.gdVerdict.status === 'WAITLISTED' ? 'rgba(255, 204, 0, 0.2)' : 'rgba(255, 51, 102, 0.2)',
-                    color: judgeVerdict.gdVerdict.status === 'SELECTED' ? '#00ff87' : judgeVerdict.gdVerdict.status === 'WAITLISTED' ? '#ffcc00' : '#ff3366',
-                    border: '1px solid currentColor',
-                  }}>
-                    {judgeVerdict.gdVerdict.status === 'SELECTED' ? '🟢 SELECTED' : judgeVerdict.gdVerdict.status === 'WAITLISTED' ? '🟡 WAITLISTED' : '🔴 REJECTED'}
-                  </span>
-                </div>
-                <div style={{ fontSize: '1.02rem', fontWeight: 700, color: '#fff', marginBottom: '6px' }}>
-                  {judgeVerdict.gdVerdict.selectionTitle}
-                </div>
-                <p style={{ fontSize: '0.84rem', color: 'rgba(255, 255, 255, 0.75)', margin: '0 0 12px', lineHeight: 1.5 }}>
-                  {judgeVerdict.gdVerdict.panelRemarks}
-                </p>
-
-                {/* GD 4-Dimension Metric Bars */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '8px' }}>
-                  <div style={{ background: 'rgba(255, 255, 255, 0.04)', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'rgba(255, 255, 255, 0.6)' }}>Entry Timing</div>
-                    <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#00e5ff' }}>{judgeVerdict.gdVerdict.entryTimingScore || 85}%</div>
-                  </div>
-                  <div style={{ background: 'rgba(255, 255, 255, 0.04)', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'rgba(255, 255, 255, 0.6)' }}>Content Depth</div>
-                    <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#00e5ff' }}>{judgeVerdict.gdVerdict.contentDepthScore || 82}%</div>
-                  </div>
-                  <div style={{ background: 'rgba(255, 255, 255, 0.04)', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'rgba(255, 255, 255, 0.6)' }}>Active Listening</div>
-                    <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#00e5ff' }}>{judgeVerdict.gdVerdict.listeningSynthesisScore || 88}%</div>
-                  </div>
-                  <div style={{ background: 'rgba(255, 255, 255, 0.04)', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'rgba(255, 255, 255, 0.6)' }}>Leadership</div>
-                    <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#00e5ff' }}>{judgeVerdict.gdVerdict.leadershipScore || 84}%</div>
-                  </div>
-                </div>
-              </div>
-            )}
+            <p>AI practice feedback only. This score does not predict a hiring decision.</p>
 
             {judgeVerdict.feedback && (
               <div className="judge-feedback">

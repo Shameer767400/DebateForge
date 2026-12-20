@@ -11,7 +11,7 @@ export default function RefundPolicyPage() {
     <div className="legal-page">
       <SEOHead
         title="Refund & Cancellation Policy"
-        description="DebateForge Refund & Cancellation Policy for prepaid 24-Hour Passes, Pro, and Institution plans processed via Razorpay."
+        description="DebateForge Refund & Cancellation Policy for prepaid 24-Hour Passes and Pro plans processed via Razorpay."
         path="/refund-policy"
       />
       <StickySubNav
@@ -30,8 +30,7 @@ export default function RefundPolicyPage() {
             DebateForge provides instant digital access to AI debate rounds, scoring, and analytics
             upon payment confirmation through Razorpay (UPI, Credit/Debit Cards, Net Banking, and Wallets).
             All consumer passes listed on our <Link to="/pricing" className="legal-link">Pricing page</Link> — including
-            the <strong>24-Hour Pass (₹49)</strong>, <strong>Pro (₹999/month or ₹7,999/year)</strong>, and{' '}
-            <strong>Institution (₹24,999/month or ₹1,99,999/year)</strong> — are <strong>one-time prepaid passes</strong>{' '}
+            the <strong>24-Hour Pass (₹49)</strong> and <strong>Pro (₹999/month or ₹7,999/year)</strong> — are <strong>one-time prepaid passes</strong>{' '}
             with no automatic recurring debit or hidden charges.
           </p>
         </div>

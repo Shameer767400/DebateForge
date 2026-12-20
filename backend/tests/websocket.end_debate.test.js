@@ -24,6 +24,7 @@ jest.mock('../services/debateEngine.service', () => ({
 jest.mock('../models', () => {
   const Debate = {
     findOne: jest.fn(),
+    findOneAndUpdate: jest.fn(),
     findById: jest.fn(),
     findByIdAndUpdate: jest.fn(),
   };
@@ -71,13 +72,15 @@ describe('WebSocket end_debate and reconnect verdict recovery', () => {
       select: jest.fn().mockResolvedValue(null),
     });
     Debate.findByIdAndUpdate.mockResolvedValue({});
+    Debate.findOneAndUpdate.mockResolvedValue({});
     finalizeDebate.mockResolvedValue({
       avgScore: 77,
       streakResult: { newStreak: 1, milestoneReached: null, freezeUsed: false },
     });
   });
 
-  it('scores via ML fallback and emits judge_verdict when Redis session is missing and judge LLM fails', async () => {
+  it.each(['offline', '{}', 'invalid', '{"userScore":101,"aiScore":50,"winner":"user","feedback":"ok"}'])(
+    'ends without ranking when judging fails (%s)', async response => {
     const debateId = 'debate-abc-1';
     const userId = 'user-abc-1';
     const debateDoc = {
@@ -106,7 +109,8 @@ describe('WebSocket end_debate and reconnect verdict recovery', () => {
     Debate.findOne.mockResolvedValue(debateDoc);
     Debate.findById.mockResolvedValue(debateDoc);
     aiOrchestrator.streamResponse.mockImplementation(async function* () {
-      throw new Error('All AI services failed');
+      if (response === 'offline') throw new Error('All AI services failed');
+      yield response;
     });
 
     const socket = createMockSocket({ id: userId, username: 'debater1' });
@@ -118,22 +122,14 @@ describe('WebSocket end_debate and reconnect verdict recovery', () => {
     });
 
     expect(Server.__mockState.mockIoTo).toHaveBeenCalledWith(debateId);
-    const verdictCall = Server.__mockState.mockRoomEmit.mock.calls.find(([ev]) => ev === 'judge_verdict');
-    expect(verdictCall).toBeDefined();
-    expect(verdictCall[1].userScore).toBe(77);
-
-    // Direct socket fallback also delivers when socket wasn't in room yet
-    const directVerdict = socket._emitted.find((e) => e.event === 'judge_verdict');
-    expect(directVerdict).toBeDefined();
-    expect(directVerdict.payload.userScore).toBe(77);
-
-    expect(Debate.findByIdAndUpdate).toHaveBeenCalledWith(
-      debateId,
-      expect.objectContaining({
-        status: 'completed',
-        judgeScore: expect.objectContaining({ userScore: 77 }),
-      }),
-    );
+    expect(Server.__mockState.mockRoomEmit).toHaveBeenCalledWith('debate_ended',
+      expect.objectContaining({ winner: null, userFinalScore: null }));
+    expect(socket._emitted.some(e => e.event === 'judge_verdict')).toBe(false);
+    expect(finalizeDebate).not.toHaveBeenCalled();
+    expect(Debate.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: debateId, endedAt: null }),
+      expect.objectContaining({ status: 'completed', winner: null, userFinalScore: null }),
+      { returnDocument: 'after' });
   });
 
   it('re-emits saved judge_verdict when join_debate runs on a completed debate', async () => {
@@ -210,9 +206,8 @@ describe('WebSocket end_debate and reconnect verdict recovery', () => {
 
     const endedCall = Server.__mockState.mockRoomEmit.mock.calls.find(([ev]) => ev === 'debate_ended');
     expect(endedCall).toBeDefined();
-    expect(endedCall[1].winner).toBe('ai');
-    expect(endedCall[1].forfeit).toBe(true);
-    expect(endedCall[1].message).toBe('Debate ended early.');
+    expect(endedCall[1].winner).toBeNull();
+    expect(finalizeDebate).not.toHaveBeenCalled();
   });
 
   it('still emits judge_verdict and updates winner if finalizeDebate throws after judgeScore save', async () => {

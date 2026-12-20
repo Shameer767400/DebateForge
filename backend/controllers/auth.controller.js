@@ -215,11 +215,14 @@ async function register(req, res) {
     
     await user.save();
 
-    // Send verification email with OTP (non-blocking — don't let email failure block registration)
-    sendVerificationEmail(cleanEmail, verificationOTP).catch((err) => {
-      // eslint-disable-next-line no-console
-      console.error('Failed to send verification email:', err.message);
-    });
+    // Keep the new account usable for authenticated resend, but report delivery failure.
+    let verificationEmailSent = false;
+    try {
+      await sendVerificationEmail(cleanEmail, verificationOTP);
+      verificationEmailSent = true;
+    } catch {
+      if (process.env.NODE_ENV !== 'test') console.warn('Verification email delivery failed');
+    }
 
     const token = mintToken(user);
 
@@ -228,6 +231,7 @@ async function register(req, res) {
     setTokenCookie(res, token);
 
     const responsePayload = {
+      verificationEmailSent,
       token,
       user: user.toSafeObject(),
     };

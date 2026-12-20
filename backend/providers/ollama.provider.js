@@ -13,6 +13,7 @@
  */
 
 const axios = require('axios');
+const { createInterface } = require('node:readline');
 const BaseProvider = require('./base.provider');
 const { buildSystemPrompt } = require('../utils/llm.utils');
 
@@ -43,10 +44,11 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
+          ...(session.judging ? { format: 'json' } : {}),
           stream: false,
           options: {
-            temperature: 0.7,
-            num_predict: 160,
+            temperature: session.judging ? 0.1 : 0.7,
+            num_predict: session.judging ? 2400 : 160,
             top_p: 0.92,
             repeat_penalty: 1.25,
             seed: Math.floor(Math.random() * 2147483647),
@@ -79,41 +81,41 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
+          ...(session.judging ? { format: 'json' } : {}),
           stream: true,
           options: {
-            temperature: 0.7,
-            num_predict: 160,
+            temperature: session.judging ? 0.1 : 0.7,
+            num_predict: session.judging ? 2400 : 160,
             top_p: 0.92,
             repeat_penalty: 1.25,
             seed: Math.floor(Math.random() * 2147483647),
           },
         },
-        { responseType: 'stream', timeout: 60_000 }
+        { responseType: 'stream', timeout: session.judging ? 120_000 : 60_000 }
       );
 
-      for await (const chunk of response.data) {
-        const lines = chunk.toString().split('\n').filter(Boolean);
-        for (const line of lines) {
-          try {
-            const parsed = JSON.parse(line);
-            if (parsed.message?.content) {
-              yield parsed.message.content;
-            }
-            if (parsed.done) return;
-          } catch {
-            // Skip malformed JSON chunks
-          }
+      // TCP chunks can split both JSON lines and multibyte characters.
+      let hasContent = false;
+      const lines = createInterface({ input: response.data, crlfDelay: Infinity });
+      for await (const line of lines) {
+        if (!line.trim()) continue;
+        const parsed = JSON.parse(line);
+        if (parsed.error) throw new Error('Ollama generation failed');
+        const content = parsed.message?.content;
+        if (content) {
+          if (content.trim()) hasContent = true;
+          yield content;
         }
+        if (parsed.done && hasContent) return;
       }
+      throw new Error('Incomplete Ollama response');
     } catch (e) {
       const isConnRefused = e.code === 'ECONNREFUSED' || e.message?.includes('ECONNREFUSED');
       if (isConnRefused) {
         throw new Error('AI_SERVICE_OFFLINE');
       }
       console.error(`[OLLAMA] Streaming error: ${e.message}`); // eslint-disable-line no-console
-      yield "That's an interesting point, but I must strongly disagree. " +
-            "Your argument lacks the empirical foundation needed to be convincing. " +
-            "Can you provide specific evidence to support that claim?";
+      throw e;
     }
   }
 

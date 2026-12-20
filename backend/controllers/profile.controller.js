@@ -134,7 +134,7 @@ async function getMyProfile(req, res) {
 
     const statsPromise = Debate.aggregate([
       {
-        $match: { userId: new mongoose.Types.ObjectId(req.user.id) },
+        $match: { userId: new mongoose.Types.ObjectId(req.user.id), winner: { $ne: null } },
       },
       {
         $group: {

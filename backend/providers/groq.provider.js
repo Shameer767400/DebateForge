@@ -52,7 +52,7 @@ class GroqProvider extends BaseProvider {
           axios.post(this.apiUrl, {
             model: this.model,
             messages,
-            max_tokens: 500,
+            max_tokens: session.judging ? 2400 : 500,
             temperature: 0.7,
           }, {
             headers: {

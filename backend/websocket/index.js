@@ -66,6 +66,7 @@ const translationService = require('../services/translation.service');
 const { trimHistory } = require('../utils/llm.utils');
 
 
+const { validTurn, validVerdict, closeUnranked } = require('../services/assessment');
 const { finalizeDebate } = require('../services/debateEngine.service');
 const timeSeries = require('../services/timeSeries.service');
 
@@ -91,8 +92,8 @@ function emitCompletedDebateToSocket(socket, debate) {
     socket.emit('judge_verdict', savedVerdict);
   } else {
     socket.emit('debate_ended', {
-      winner: debate.winner || 'ai',
-      userFinalScore: debate.userFinalScore ?? 0,
+      winner: debate.winner ?? null,
+      userFinalScore: debate.userFinalScore ?? null,
       forfeit: true,
       endedByHost: true,
     });
@@ -214,7 +215,7 @@ async function persistReportCard(userId, judgeResponse) {
   };
 }
 
-function sanitizeJudgeResponse(judgeResponse, fallbackFeedback = '') {
+function sanitizeJudgeResponse(judgeResponse) {
   const areasToImprove = normalizeList(judgeResponse?.areasToImprove);
   const grammarMistakes = normalizeList(judgeResponse?.grammarMistakes);
   const fallacies = normalizeList(judgeResponse?.fallacies);
@@ -226,42 +227,19 @@ function sanitizeJudgeResponse(judgeResponse, fallbackFeedback = '') {
       : 'Solid effort, but there are still clear weaknesses to tighten up.')
   ).trim();
 
-  let gdVerdict = null;
-  if (judgeResponse?.gdVerdict && typeof judgeResponse.gdVerdict === 'object') {
-    const g = judgeResponse.gdVerdict;
-    const userScore = Number(judgeResponse?.userScore ?? 65);
-    const defaultStatus = userScore >= 75 ? 'SELECTED' : userScore >= 60 ? 'WAITLISTED' : 'REJECTED';
-    gdVerdict = {
-      status: ['SELECTED', 'WAITLISTED', 'REJECTED'].includes(g.status) ? g.status : defaultStatus,
-      selectionTitle: String(
-        g.selectionTitle ||
-        (defaultStatus === 'SELECTED'
-          ? 'Selected for Next Round (Technical Interview)'
-          : defaultStatus === 'WAITLISTED'
-          ? 'Waitlisted for Final Placement Review'
-          : 'Needs Practice in Content & Structure')
-      ).trim(),
-      entryTimingScore: Math.min(100, Math.max(0, Number(g.entryTimingScore ?? Math.round(userScore * 0.95)))),
-      contentDepthScore: Math.min(100, Math.max(0, Number(g.contentDepthScore ?? Math.round(userScore * 0.98)))),
-      listeningSynthesisScore: Math.min(100, Math.max(0, Number(g.listeningSynthesisScore ?? Math.round(userScore * 1.02)))),
-      leadershipScore: Math.min(100, Math.max(0, Number(g.leadershipScore ?? Math.round(userScore * 0.92)))),
-      panelRemarks: String(g.panelRemarks || 'Actively contributed to the group discussion. Continue refining structured points and crisp summaries.').trim(),
-    };
-  }
-
   return {
-    userScore: Number(judgeResponse?.userScore ?? 65),
-    aiScore: Number(judgeResponse?.aiScore ?? 60),
-    winner: ['user', 'ai', 'draw'].includes(judgeResponse?.winner) ? judgeResponse.winner : 'draw',
-    feedback: String(judgeResponse?.feedback || fallbackFeedback || 'Good effort, but your case still needs tighter execution.').trim(),
-    userStrengths: String(judgeResponse?.userStrengths || 'You showed effort and stayed engaged.').trim(),
-    userWeaknesses: userWeaknesses || (areasToImprove[0] || 'Your rebuttals and clarity still need more discipline.'),
+    userScore: judgeResponse.userScore,
+    aiScore: judgeResponse.aiScore,
+    winner: judgeResponse.winner,
+    feedback: judgeResponse.feedback.trim(),
+    userStrengths: String(judgeResponse.userStrengths || '').trim(),
+    userWeaknesses,
     areasToImprove,
     grammarMistakes,
     fallacies,
     reportCardHeadline,
     improvementSummary: buildImprovementSummary(areasToImprove, grammarMistakes),
-    gdVerdict,
+    gdVerdict: null,
   };
 }
 
@@ -649,6 +627,7 @@ function initWebSocket(server) {
         return socket.emit('error', { message: 'Session expired' });
       }
       const session = JSON.parse(sessionRaw);
+      if (session.status === 'completed') return;
 
       /* ── Ownership check: allow host or joined participants ── */
       const isAuthorizedUser =
@@ -728,6 +707,7 @@ function initWebSocket(server) {
         return;
       }
       const session = JSON.parse(sessionRaw);
+      if (session.status === 'completed') return;
 
       /* ── Ownership check: allow host or joined participants ── */
       const isAuthorizedUser =
@@ -871,18 +851,8 @@ function initWebSocket(server) {
           await redisClient.del(`session:${debateId}`).catch(() => {});
           return;
         }
-        /* Too few arguments for a proper judge evaluation — instant forfeit */
-        const winner = 'ai';
-        const result = await finalizeDebate(socket.user.id, debateId, winner, 0, tzOffset);
-        const endPayload = {
-          winner,
-          userFinalScore: result?.avgScore ?? 0,
-          forfeit: true,
-          endedByHost: true,
-          message: debate.format === 'group_discussion'
-            ? 'The host ended the Group Discussion.'
-            : 'Debate ended early.',
-        };
+        if (!await closeUnranked(Debate, debateId, socket.user.id)) return;
+        const endPayload = unrankedResult();
         io.to(debateId).emit('debate_ended', endPayload);
         if (!socket.rooms?.has(debateId)) {
           socket.emit('debate_ended', endPayload);
@@ -909,6 +879,7 @@ function initWebSocket(server) {
 
     });
   });
+  return io;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1009,18 +980,12 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
       context:     historyCtx,
       turnNumber: session.round,
     }).then(async (res) => {
-      if (res) {
-        // Evaluate semantic relevance rapidly (Logic score adjustment if off-topic)
-        // checkRelevanceWithLLM is still in llm.service or move to scoring?
-        // For now keep it as is but via orchestrator later.
-        socket.emit('scores_update', res);
-        scoresResult = res;
-
-        // Record score to time-series analytics
-        const overall = Math.round(((res.logic || 0) + (res.evidence || 0) + (res.clarity || 0)) / 3);
-        timeSeries.recordDebateScore(session.userId, overall, session.format).catch(() => {});
-      }
-    }).catch(err => secLogger.error('[WS] Scorer error:', err.message));
+      scoresResult = validTurn(res) ? res : { unavailable: true };
+      socket.emit('scores_update', scoresResult);
+    }).catch(err => {
+      secLogger.error('[WS] Scorer error:', err.message);
+      socket.emit('scores_update', { unavailable: true });
+    });
 
     const weaknessPromise = callMLService(`/memory/weaknesses/${session.userId}`, null, 'GET')
       .then((res) => {
@@ -1124,6 +1089,7 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
 
     /* ── 10.5 Phase advancement (Addition 6) ── */
     const fmt = session.format || 'freeform';
+    let readyToJudge = false;
     if (fmt !== 'freeform') {
       session.roundsInPhase = (session.roundsInPhase || 0) + 1;
 
@@ -1140,8 +1106,8 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
           const nextInfo = DebateFormatEngine.getCurrentPhaseInfo(fmt, nextIdx);
 
           if (nextInfo.phaseKey === 'judging') {
-            // Trigger AI judge scoring
-            await runJudgeScoring(socket, session, debateId, false, session.tzOffset || 0);
+            readyToJudge = true;
+            session.phaseIndex = -1;
           } else {
             roomTarget.emit('phase_update', {
               phase:       nextInfo.phaseKey,
@@ -1203,16 +1169,49 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
       content: finalText,
     };
 
-    // Save session — wrapped so Redis failure never blocks ai_turn_complete
+    // Persist the transcript before advancing the session or judging.
+    const savePromise = Promise.allSettled([fallacyPromise, scorerPromise]).then(async () => {
+      const speakerUserId = socket.user?.id || null;
+      await saveTurnToMongo(debateId, transcript, finalText, session.round - 1, scoresResult, fallacyResult, speakerUserId, speakerName);
+      if (!validTurn(scoresResult)) return;
+      const targetStatsUserId = speakerUserId || session.userId;
+      timeSeries.recordDebateScore(targetStatsUserId, scoresResult.overall, session.format).catch(() => {});
+      User.findByIdAndUpdate(targetStatsUserId, {
+        $inc: {
+          totalLogicScore:    scoresResult.logic    || 0,
+          totalEvidenceScore: scoresResult.evidence || 0,
+          totalClarityScore:  scoresResult.clarity  || 0,
+          totalScoredTurns:   1,
+        },
+      }).catch((e) => secLogger.error(e.message, e));  // eslint-disable-line no-console
+      callMLService('/memory/store', {
+        user_id:       targetStatsUserId,
+        argument_text: transcript,
+        scores:        scoresResult,
+        fallacy_type:  fallacyResult?.fallacy_type || 'no_fallacy',
+        topic:         session.topic,
+        debate_id:     debateId,
+        turn_number:   session.round - 1,
+      }).catch((e) => secLogger.error(e.message, e));  // eslint-disable-line no-console
+    }).finally(() => {
+      if (pendingTurnSaves.get(debateId) === savePromise) {
+        pendingTurnSaves.delete(debateId);
+      }
+    });
+    pendingTurnSaves.set(debateId, savePromise);
+    await savePromise;
+
     try {
       await redisClient.setex(`session:${debateId}`, 3600, JSON.stringify(session));
     } catch (redisErr) {
-      secLogger.warn('[WS] Redis session save failed (non-fatal):', redisErr.message);
+      secLogger.warn('[WS] Redis session save failed:', redisErr.message);
     }
 
-    /* ── 9. Signal turn complete — ALWAYS fires regardless of upstream errors ── */
+    const judging = readyToJudge || (fmt === 'freeform' && session.round > MAX_ROUNDS);
+    // Acknowledgement means the transcript is durable.
     roomTarget.emit('ai_turn_complete', {
       fullText: finalText,
+      judging,
       round: session.round,
       detectedLanguage: targetLang || session.currentLanguage || session.detectedLanguage || 'en',
       turnId: session._currentTurnId || null,
@@ -1220,44 +1219,8 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
     // Clear the turnId after use
     delete session._currentTurnId;
 
-    const savePromise = Promise.allSettled([fallacyPromise, scorerPromise]).then(async () => {
-      try {
-        const speakerUserId = socket.user?.id || null;
-        await saveTurnToMongo(debateId, transcript, finalText, session.round - 1, scoresResult, fallacyResult, speakerUserId, speakerName);
-
-        const targetStatsUserId = speakerUserId || session.userId;
-        if (scoresResult && (scoresResult.logic || scoresResult.evidence || scoresResult.clarity)) {
-          User.findByIdAndUpdate(targetStatsUserId, {
-            $inc: {
-              totalLogicScore:    scoresResult.logic    || 0,
-              totalEvidenceScore: scoresResult.evidence || 0,
-              totalClarityScore:  scoresResult.clarity  || 0,
-              totalScoredTurns:   1,
-            },
-          }).catch((e) => secLogger.error(e.message, e));  // eslint-disable-line no-console
-        }
-
-        callMLService('/memory/store', {
-          user_id:       session.userId,
-          argument_text: transcript,
-          scores:        scoresResult,
-          fallacy_type:  fallacyResult?.fallacy_type || 'no_fallacy',
-          topic:         session.topic,
-          debate_id:     debateId,
-          turn_number:   session.round - 1,
-        }).catch((e) => secLogger.error(e.message, e));  // eslint-disable-line no-console
-      } catch (persistErr) {
-        secLogger.error('[WS] Deferred persistence error:', persistErr); // eslint-disable-line no-console
-      }
-    }).finally(() => {
-      if (pendingTurnSaves.get(debateId) === savePromise) {
-        pendingTurnSaves.delete(debateId);
-      }
-    });
-    pendingTurnSaves.set(debateId, savePromise);
-
-    /* ── 10. Auto-end after MAX_ROUNDS (freeform only) ── */
-    if (fmt === 'freeform' && session.round > MAX_ROUNDS) {
+    // All formats include the last exchange in judging.
+    if (judging) {
       // Instead of calculating scores locally, use the unified LLM judge for the Report Card
       await runJudgeScoring(socket, session, debateId, false, session.tzOffset || 0);
       await redisClient.del(`session:${debateId}`);
@@ -1280,47 +1243,38 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
 /* ═══════════════════════════════════════════════════════════════
    runJudgeScoring — AI judge evaluates the full debate (Addition 6)
 ═══════════════════════════════════════════════════════════════ */
+function unrankedResult() {
+  return {
+    winner: null, userFinalScore: null, endedByHost: true,
+    message: 'Practice saved. A complete assessment was unavailable. Your ranking is unchanged.',
+  };
+}
+
 async function runJudgeScoring(socket, session, debateId, isForfeit = false, tzOffset = 0) {
   try {
     const debate = await Debate.findById(debateId);
     if (!debate) return;
 
-    // Extract fallacies from the debate arguments identified by ML
+    if (emitCompletedDebateToSocket(socket, debate)) return;
+    async function finishUnranked() {
+      if (!await closeUnranked(Debate, debateId, session.userId)) return;
+      const target = socket._io ? socket._io.to(debateId) : socket;
+      target.emit('debate_ended', unrankedResult());
+      if (socket._io && !socket.rooms?.has(debateId)) socket.emit('debate_ended', unrankedResult());
+    }
     const userArgs = debate.arguments.filter(a => a.speaker === 'user');
+    if (!userArgs.length || !userArgs.every(a => validTurn(a.scores))) return await finishUnranked();
     const userFallacies = userArgs
       .filter(a => a.fallacy && a.fallacy.detected && a.fallacy.type)
       .map(a => a.fallacy.type.replace(/_/g, ' '));
     const uniqueFallacies = [...new Set(userFallacies)];
 
-    // Calculate Average ML Scores for the user
-    const scoredArgs = userArgs.filter(a => a.scores && a.scores.overall != null);
-    let avgLogic = 0;
-    let avgEvidence = 0;
-    let avgClarity = 0;
-    let avgOverall = 0;
-
-    if (scoredArgs.length > 0) {
-      avgLogic = Math.round(scoredArgs.reduce((sum, a) => sum + (a.scores.logic || 0), 0) / scoredArgs.length);
-      avgEvidence = Math.round(scoredArgs.reduce((sum, a) => sum + (a.scores.evidence || 0), 0) / scoredArgs.length);
-      avgClarity = Math.round(scoredArgs.reduce((sum, a) => sum + (a.scores.clarity || 0), 0) / scoredArgs.length);
-      avgOverall = Math.round(scoredArgs.reduce((sum, a) => sum + (a.scores.overall || 0), 0) / scoredArgs.length);
-    }
-
-    let mlScoresText = '';
-    if (scoredArgs.length > 0) {
-      mlScoresText = `
-REAL-TIME ML SCORES (Out of 100):
-Our real-time analytics engine has already scored the user's arguments across the debate.
-- Logic Score: ${avgLogic}
-- Evidence Score: ${avgEvidence}
-- Clarity Score: ${avgClarity}
-- Overall ML Average: ${avgOverall}
-
-CRITICAL: Your final 'userScore' MUST be closely aligned with this Overall ML Average (${avgOverall}). Do not invent a vastly different score. Base your qualitative feedback (strengths/weaknesses) heavily on these dimensions (e.g., if the Evidence score is low, critique their lack of factual backing).`;
-    } else {
-      mlScoresText = `
-No real-time ML scores are available for this debate. You must determine the user's score entirely based on the transcript.`;
-    }
+    // Keep each speaker's signals separate. Text features cannot verify factual claims.
+    const mlScoresText = 'Practice signals per speaker (0–100, heuristic, not fact-checked): ' +
+      JSON.stringify(userArgs.map(a => ({
+        speaker: a.speakerUserId || a.speaker,
+        scores: a.scores,
+      })));
 
     let forfeitContext = '';
     if (isForfeit) {
@@ -1331,47 +1285,16 @@ No real-time ML scores are available for this debate. You must determine the use
     const humanParticipants = (debate.participants || []).filter((p) => !p.isAI && p.userId);
     const isMultiplayerGD = isGD && humanParticipants.length > 1;
 
-    let perParticipantBreakdown = '';
-    if (isMultiplayerGD) {
-      perParticipantBreakdown = '\n\nINDIVIDUAL HUMAN PARTICIPANT DATA:\n' + humanParticipants.map((p) => {
-        const uid = p.userId.toString();
-        const pArgs = userArgs.filter(
-          (a) => (a.speakerUserId && a.speakerUserId.toString() === uid) || (a.speakerName && a.speakerName === p.name)
-        );
-        const pScored = pArgs.filter((a) => a.scores && a.scores.overall != null);
-        const pAvg = pScored.length
-          ? Math.round(pScored.reduce((s, a) => s + (a.scores.overall || 0), 0) / pScored.length)
-          : (pArgs.length ? 65 : 20);
-        const pLogic = pScored.length
-          ? Math.round(pScored.reduce((s, a) => s + (a.scores.logic || 0), 0) / pScored.length)
-          : pAvg;
-        const pEvidence = pScored.length
-          ? Math.round(pScored.reduce((s, a) => s + (a.scores.evidence || 0), 0) / pScored.length)
-          : pAvg;
-        const pClarity = pScored.length
-          ? Math.round(pScored.reduce((s, a) => s + (a.scores.clarity || 0), 0) / pScored.length)
-          : pAvg;
-        return `- User "${p.name}" (userId: "${uid}", Seat ${p.seatNumber}): spoke ${pArgs.length} time(s). ML Avg=${pAvg}, Logic=${pLogic}, Evidence=${pEvidence}, Clarity=${pClarity}.`;
-      }).join('\n');
-    }
-
+    const participantIds = humanParticipants.map(p => p.userId.toString());
+    if (isMultiplayerGD && participantIds.some(id =>
+      !userArgs.some(a => a.speakerUserId?.toString() === id))) return await finishUnranked();
     const gdPromptContext = isGD
-      ? `\n\nCAMPUS PLACEMENT & GROUP DISCUSSION EVALUATION:
-This session is a simulated 4-person Campus Placement / MBA Admissions Group Discussion.
-In addition to the standard fields, you MUST evaluate the candidate's performance as a Senior Campus Recruiter and include a "gdVerdict" object in the JSON with:
-- "status": "SELECTED" (if userScore >= 75), "WAITLISTED" (if userScore between 60 and 74), or "REJECTED" (if userScore < 60)
-- "selectionTitle": "Selected for Round 2 (Technical & HR Interview)" or "Waitlisted for Placement Review" or "Needs Improvement in Argument Structure"
-- "entryTimingScore": score out of 100 on how effectively they timed their entrances and interjections
-- "contentDepthScore": score out of 100 on facts, market data, and depth of arguments
-- "listeningSynthesisScore": score out of 100 on actively listening, synthesizing peers' points, and avoiding talking over others
-- "leadershipScore": score out of 100 on group moderation, steering discussions back on track, and building consensus
-- "panelRemarks": 2-3 sentences of direct, actionable recruiter feedback on hiring potential.${isMultiplayerGD ? `
-
-MULTIPLAYER INDIVIDUAL EVALUATION REQUIREMENT:
-Because multiple real human students participated in this GD, you MUST ALSO include a top-level "participantVerdicts" JSON object keyed by each user's exact "userId" string shown above. Each entry MUST have the exact same schema (userScore, aiScore, winner, reportCardHeadline, feedback, userStrengths, userWeaknesses, areasToImprove, grammarMistakes, fallacies, gdVerdict) reflecting ONLY that specific student's spoken turns and weaknesses! If a student spoke 0 times, score them low (<40) and explain they need to speak up in GDs.${perParticipantBreakdown}` : ''}`
+      ? ' Give transcript-based practice feedback only. Never predict hiring, selection or timing.'
+        + (isMultiplayerGD ? ' Include participantVerdicts keyed by these IDs: ' + participantIds.join(', ')
+          + '. Each value must use the same result schema and evaluate only that speaker.' : '')
       : '';
 
-    const judgePrompt = `You are an impartial debate judge and corporate evaluator.
+    const judgePrompt = `You are an impartial debate judge and practice coach.
 Review this complete debate transcript and score both sides.${forfeitContext}${gdPromptContext}
 
 TOPIC: ${session.topic}
@@ -1381,7 +1304,7 @@ FORMAT: ${session.format}
 
 FULL TRANSCRIPT:
 ${debate.arguments.map(a =>
-  `[${(a.speakerName || a.speaker).toUpperCase()}]: ${a.content}`
+  `[${a.speakerUserId || a.speaker}]: ${a.content}`
 ).join('\n\n')}
 ${mlScoresText}
 
@@ -1401,134 +1324,58 @@ Respond ONLY in this JSON format:
   "userWeaknesses": "Could improve rebuttal directness...",
   "areasToImprove": ["Rebuttals need more evidence", "Avoid ad hominem attacks"],
   "grammarMistakes": ["'their' instead of 'there'", "missing commas in compound sentences"],
-  "fallacies": ["hasty generalization", "ad hominem"]${isGD ? `,
-  "gdVerdict": {
-    "status": "SELECTED",
-    "selectionTitle": "Selected for Round 2 (Technical & HR Interview)",
-    "entryTimingScore": 86,
-    "contentDepthScore": 82,
-    "listeningSynthesisScore": 88,
-    "leadershipScore": 84,
-    "panelRemarks": "Strong articulation and respectful mediation between polarizing viewpoints."
-  }` : ''}
-}`;
+  "fallacies": []
+}
+Use integer scores from 0 to 100. Higher score wins, equal scores draw, forfeits lose.
+Use "user", "ai" or "draw" for winner. Never copy example values.`;
 
-    // Use the AI Orchestrator to get judge response (cascading failover),
-    // falling back to ML scores if all AI providers fail.
     let judgeText = '';
     try {
       for await (const chunk of aiOrchestrator.streamResponse(
-        { ...session, round: 1, conversationHistory: [] },
+        { ...session, judging: true, round: 1, conversationHistory: [] },
         judgePrompt
       )) {
         judgeText += chunk;
       }
     } catch (llmErr) {
-      secLogger.warn('[WS] Judge LLM failed, using ML score fallback:', llmErr.message);
+      secLogger.warn('[WS] Judge unavailable:', llmErr.message);
+      return await finishUnranked();
     }
 
-    // Parse JSON from response (or build fallback from ML scores)
-    let judgeResponse;
+    let raw;
     try {
-      if (!judgeText.trim()) throw new Error('Empty judge response');
-      // Try to extract JSON from the response
-      const jsonMatch = judgeText.match(/\{[\s\S]*\}/);
-      judgeResponse = JSON.parse(jsonMatch ? jsonMatch[0] : judgeText);
+      raw = JSON.parse(judgeText.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''));
     } catch {
-      const fallbackUserScore = scoredArgs.length > 0 ? avgOverall : (isForfeit ? 45 : 65);
-      const fallbackAiScore = isForfeit ? Math.max(70, fallbackUserScore + 10) : 60;
-      const fallbackWinner = isForfeit ? 'ai' : (fallbackUserScore >= fallbackAiScore ? 'user' : 'ai');
-      judgeResponse = {
-        reportCardHeadline: isForfeit
-          ? 'Debate ended early — complete all rounds for a higher score.'
-          : 'You finished the debate — keep sharpening your evidence and rebuttals.',
-        userScore: fallbackUserScore,
-        aiScore: fallbackAiScore,
-        winner: fallbackWinner,
-        feedback: judgeText.trim() || (scoredArgs.length > 0
-          ? `Score calculated from your ${scoredArgs.length} argument(s): Logic ${avgLogic}/100, Evidence ${avgEvidence}/100, Clarity ${avgClarity}/100.`
-          : 'Debate concluded. Continue supporting claims with clear evidence and direct rebuttals.'),
-        userStrengths: avgLogic >= avgEvidence ? 'Consistent logical structure.' : 'Good supporting points.',
-        userWeaknesses: avgEvidence < 65 ? 'Back claims with concrete facts and examples.' : 'Tighten counter-rebuttals.',
-        areasToImprove: avgEvidence < 65 ? ['Include more specific evidence or data'] : ['Sharpen rebuttal focus'],
-        grammarMistakes: [],
-        fallacies: uniqueFallacies,
-      };
+      return await finishUnranked();
     }
-
-    const rawParticipantVerdicts = (judgeResponse && typeof judgeResponse.participantVerdicts === 'object' && judgeResponse.participantVerdicts)
-      ? judgeResponse.participantVerdicts
-      : {};
-
-    judgeResponse = sanitizeJudgeResponse(judgeResponse, judgeText);
-
     const participantVerdicts = {};
-    if (isGD && humanParticipants.length > 0) {
+    if (isMultiplayerGD) {
+      if (!participantIds.every(id => validVerdict(raw?.participantVerdicts?.[id], isForfeit))
+          || !participantIds.includes(session.userId)) return await finishUnranked();
       for (const p of humanParticipants) {
-        const uid = p.userId.toString();
-        const pArgs = userArgs.filter(
-          (a) => (a.speakerUserId && a.speakerUserId.toString() === uid) || (a.speakerName && a.speakerName === p.name)
-        );
-        const pScored = pArgs.filter((a) => a.scores && a.scores.overall != null);
-        const fallbackScore = pScored.length
-          ? Math.round(pScored.reduce((s, a) => s + (a.scores.overall || 0), 0) / pScored.length)
-          : (pArgs.length ? (judgeResponse.userScore || 65) : 35);
-
-        const rawPv = rawParticipantVerdicts[uid];
-        const fallbackPv = {
-          userScore: fallbackScore,
-          aiScore: judgeResponse.aiScore || 65,
-          winner: (isForfeit ? 'ai' : (fallbackScore >= 60 ? 'user' : 'ai')),
-          reportCardHeadline: pArgs.length > 0
-            ? `${p.name}: You made ${pArgs.length} contribution(s) — focus on structured data & stronger counter-rebuttals.`
-            : `${p.name}: You stayed quiet during the Group Discussion. Active entry and speaking up are essential!`,
-          feedback: pArgs.length > 0
-            ? `Based on ${p.name}'s ${pArgs.length} turn(s), average logic/evidence/clarity score was ${fallbackScore}/100.`
-            : `${p.name} did not contribute spoken/written points during the GD rounds.`,
-          userStrengths: pArgs.length > 0 ? 'Attentive to the ongoing group thread.' : 'Observed peer flow.',
-          userWeaknesses: pArgs.length > 0 ? 'Could interject more decisively with factual evidence.' : 'Zero verbal/text participation recorded.',
-          areasToImprove: pArgs.length > 0 ? ['Quote concrete facts', 'Interject proactively'] : ['Initiate at least 1–2 clear points per round'],
-          grammarMistakes: [],
-          fallacies: pArgs.filter((a) => a.fallacy?.detected && a.fallacy?.type).map((a) => a.fallacy.type.replace(/_/g, ' ')),
-          gdVerdict: {
-            status: fallbackScore >= 75 ? 'SELECTED' : fallbackScore >= 60 ? 'WAITLISTED' : 'REJECTED',
-            selectionTitle: fallbackScore >= 75 ? 'Selected for Round 2' : fallbackScore >= 60 ? 'Waitlisted for Review' : 'Needs Improvement',
-            entryTimingScore: pArgs.length ? fallbackScore : 25,
-            contentDepthScore: pArgs.length ? fallbackScore : 25,
-            listeningSynthesisScore: pArgs.length ? Math.min(100, fallbackScore + 5) : 40,
-            leadershipScore: pArgs.length ? fallbackScore : 20,
-            panelRemarks: pArgs.length > 0 ? 'Good participation; sharpen factual backing.' : 'Step into the discussion early to demonstrate leadership.',
-          },
-        };
-
-        const sanitizedPv = rawPv
-          ? sanitizeJudgeResponse({ ...fallbackPv, ...rawPv }, JSON.stringify(rawPv))
-          : fallbackPv;
-        if (!sanitizedPv.gdVerdict) sanitizedPv.gdVerdict = fallbackPv.gdVerdict;
-
-        participantVerdicts[uid] = sanitizedPv;
-        p.score = sanitizedPv.userScore;
-        p.verdict = sanitizedPv.gdVerdict?.status || null;
-        p.feedback = sanitizedPv.feedback || null;
-        p.judgeScoreSnapshot = sanitizedPv;
-
-        // Save individualized weaknesses/focus areas for this user
-        await persistReportCard(uid, sanitizedPv).catch(() => {});
+        const id = p.userId.toString();
+        const verdict = sanitizeJudgeResponse(raw.participantVerdicts[id]);
+        participantVerdicts[id] = verdict;
+        p.score = verdict.userScore;
+        p.feedback = verdict.feedback;
+        p.judgeScoreSnapshot = verdict;
       }
+    } else if (!validVerdict(raw, isForfeit)) {
+      return await finishUnranked();
     }
-
-    const hostVerdict = participantVerdicts[session.userId] || judgeResponse;
+    const hostVerdict = isMultiplayerGD ? participantVerdicts[session.userId] : sanitizeJudgeResponse(raw);
+    const claimed = await Debate.findOneAndUpdate(
+      { _id: debateId, userId: session.userId, endedAt: null, status: { $ne: 'completed' } },
+      { judgeScore: hostVerdict, participants: debate.participants, currentPhase: 'judging', status: 'completed' }
+    );
+    if (!claimed) return;
+    for (const [id, verdict] of Object.entries(participantVerdicts)) {
+      if (id !== session.userId) await persistReportCard(id, verdict).catch(() => {});
+    }
     const persistedProfile = await persistReportCard(session.userId, hostVerdict).catch(() => ({
       savedFocusAreas: [],
       savedGrammarPatterns: [],
     }));
-
-    await Debate.findByIdAndUpdate(debateId, {
-      judgeScore: hostVerdict,
-      participants: debate.participants,
-      currentPhase: 'judging',
-      status: 'completed',
-    });
 
     // Process final stats (wins, streaks, etc.) for host — non-fatal so verdict still delivers
     let streakResult = {};
@@ -1612,7 +1459,7 @@ async function callMLService(path, data, method = 'POST') {
   const baseUrl = (process.env.ML_SERVICE_URL || 'http://localhost:8001').replace(/\/$/, '');
   const url = `${baseUrl}${path}`;
   const config = {
-    timeout: 10000,
+    timeout: path === '/transcription/transcribe' ? 30000 : 10000,
     headers: process.env.ML_API_KEY
       ? { 'X-ML-API-Key': process.env.ML_API_KEY }
       : {},
@@ -1661,8 +1508,9 @@ async function saveTurnToMongo(debateId, userText, aiText, round, scores, fallac
     turnNumber: round,
   };
 
-  await Debate.findByIdAndUpdate(debateId, {
+  const saved = await Debate.findOneAndUpdate({ _id: debateId, endedAt: null, status: 'active' }, {
     $push: { arguments: { $each: [userArg, aiArg] } },
     $inc:  { totalRounds: 1 },
   });
+  if (!saved) throw new Error('Debate is not active');
 }
