@@ -34,6 +34,25 @@ const gdLimiter = rateLimit({
 // All debate routes require authentication
 router.use(protect);
 
+// A cold ML instance can take a minute to wake. Share one synthetic probe across lobbies.
+let scoringProbe;
+let probeExpiry = 0;
+router.get('/scoring-ready', async (_req, res) => {
+  const { scoreArgument } = require('../services/scoring.service');
+  const { validTurn } = require('../services/assessment');
+  if (!scoringProbe || Date.now() >= probeExpiry) {
+    probeExpiry = Infinity;
+    scoringProbe = scoreArgument({
+      topic: 'Public transport',
+      argument: 'Frequent buses can reduce waiting time because riders have more options.',
+    }).then(validTurn).catch(() => false).then(ready => {
+      probeExpiry = Date.now() + (ready ? 30000 : 2000);
+      return ready;
+    });
+  }
+  res.set('Cache-Control', 'no-store').json({ ready: await scoringProbe });
+});
+
 router.post('/join-gd', gdLimiter, joinGDRoomByCode);
 router.post('/:id/start-gd', gdLimiter, startGDFromLobby);
 

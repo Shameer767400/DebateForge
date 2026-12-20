@@ -156,3 +156,12 @@ test('admin readiness checks the real scorer route and rejects an outage', async
   await probe().expect(200, { status: 'healthy', scoring: 'ready' });
   expect(post.mock.calls[0][0]).toMatch(/\/scorer\/score$/);
 });
+
+test('lobby readiness shares one score probe and uses no debate', async () => {
+  const cookie = await register('lobbyprobe');
+  const post = jest.spyOn(axios, 'post').mockResolvedValue({ data: { logic: 70, clarity: 65, evidence: 60, overall: 65 } });
+  const probe = () => request(app).get('/api/debates/scoring-ready').set('Cookie', cookie);
+  await Promise.all([probe().expect(200, { ready: true }), probe().expect(200, { ready: true })]);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect((await request(app).get('/api/debates/history').set('Cookie', cookie)).body.debates).toHaveLength(0);
+});

@@ -34,11 +34,19 @@ describe('LobbyPage language selector visibility', () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
     mockApiGet.mockImplementation((url) => {
+      if (url === '/api/debates/scoring-ready') return Promise.resolve({ data: { ready: true } });
       if (url === '/api/topics') return Promise.resolve({ data: { topics: [] } });
       if (url === '/api/billing/subscription') return Promise.resolve({ data: { isPaid: false, usage: { debatesRemaining: 5, debatesLimit: 5 } } });
       return Promise.resolve({ data: {} });
     });
     mockApiPost.mockResolvedValue({ data: { debateId: 'new-debate-1' } });
+  });
+
+  it('warns before using a debate while scoring is starting', async () => {
+    mockApiGet.mockResolvedValue({ data: { ready: false, topics: [] } });
+    render(<MemoryRouter><LobbyPage /></MemoryRouter>);
+    expect(await screen.findByText(/Starting now may leave/)).toBeInTheDocument();
+    expect(mockApiPost).not.toHaveBeenCalled();
   });
 
   it('hides Choose Debate Language in regular debate modes and shows Choose GD Language only when Campus GD Table is selected', async () => {

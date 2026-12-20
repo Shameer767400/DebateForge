@@ -133,6 +133,8 @@ export default function LobbyPage() {
   const [persona, setPersona] = useState('balanced');
   const [format, setFormat] = useState('freeform');
   const [language, setLanguage] = useState('en');
+  const [scoringState, setScoringState] = useState('checking');
+  const [checkAttempt, setCheckAttempt] = useState(0);
   const [starting, setStarting] = useState(false);
   const [joinRoomCode, setJoinRoomCode] = useState('');
   const [joiningRoom, setJoiningRoom] = useState(false);
@@ -147,6 +149,25 @@ export default function LobbyPage() {
   const customInputRef = useRef(null);
   const apiRef = useRef(api);
   apiRef.current = api;
+
+  useEffect(() => {
+    let active = true;
+    let retry;
+    const deadline = Date.now() + 75000;
+    async function check() {
+      let ready = false;
+      try {
+        const res = await apiRef.current.get('/api/debates/scoring-ready', { timeout: 15000 });
+        ready = res.data?.ready === true;
+      } catch { /* Recheck during cold starts. */ }
+      if (!active) return;
+      if (ready) setScoringState('ready');
+      else if (Date.now() >= deadline) setScoringState('unavailable');
+      else retry = setTimeout(check, 4000);
+    }
+    check();
+    return () => { active = false; clearTimeout(retry); };
+  }, [checkAttempt]);
 
   /* ── Fetch topics & subscription on mount ── */
   useEffect(() => {
@@ -734,13 +755,24 @@ export default function LobbyPage() {
       {/* ── Error ── */}
       {error && <p className="lobby-error">{error}</p>}
 
+      {scoringState !== 'ready' && (
+        <div role="status">
+          {scoringState === 'checking'
+            ? 'Checking scoring. This can take a minute. Starting now may leave your practice unranked.'
+            : 'Scoring is unavailable. You can still practice without a ranking.'}
+          {' '}Starting uses one debate.
+          {scoringState === 'unavailable' && (
+            <button type="button" onClick={() => { setScoringState('checking'); setCheckAttempt(n => n + 1); }}>Check again</button>
+          )}
+        </div>
+      )}
       {/* ── Start button ── */}
       <button
         className={`lobby-start ${canStart ? 'lobby-start--ready' : ''}`}
         disabled={!canStart || starting}
         onClick={handleStart}
       >
-        {starting ? 'Entering arena…' : 'Start Debate ⚔️'}
+        {starting ? 'Entering arena…' : scoringState === 'ready' ? 'Start Debate ⚔️' : 'Start Debate anyway'}
       </button>
       {/* ── Upgrade Prompt Modal ── */}
       {showUpgradeModal && (
