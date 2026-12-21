@@ -7,8 +7,6 @@ const side = {
   properties: {
     ...Object.fromEntries(dimensions.map(key => [key, { type: 'integer', minimum: 0, maximum: 25 }])),
     strength: { type: 'string' }, improvement: { type: 'string' },
-    grammarMistakes: { type: 'array', items: { type: 'string' } },
-    fallacies: { type: 'array', items: { type: 'string' } },
   },
   required: [...dimensions, ...fields],
   additionalProperties: false,
@@ -25,7 +23,7 @@ function blindJudge(topic, turns, student = Math.random() < 0.5 ? 'A' : 'B') {
     'Return only JSON with keys A and B. Each value must contain four integer marks from 0 to 25:',
     'reasoning (logical connections), support (relevant, credible evidence), engagement (answers and counterarguments), clarity (understandable structure).',
     '0 means absent, 12 means partial, 25 means excellent. Allow ties. Do not reward invented statistics or penalize transcription punctuation.',
-    'For each speaker include strength and improvement as short strings addressed to that speaker. Cite specific arguments. Include grammarMistakes and fallacies as arrays only for clear examples.',
+    'For each speaker include strength and improvement as short strings addressed to that speaker. Cite specific arguments.',
   ].join('\n');
 
   function verdict(result) {

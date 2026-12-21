@@ -1361,7 +1361,7 @@ Use "user", "ai" or "draw" for winner. Never copy example values.`;
       try {
         for await (const chunk of aiOrchestrator.streamResponse(
           { ...session, judging: true, singleJudge: !isMultiplayerGD, blind: !!blind, judgeContext: blind?.prompt || judgeContext, round: 1, conversationHistory: [] },
-          blind ? blind.prompt + (attempt ? '\nRecheck all eight marks and both coaching fields per speaker.' : '') :
+          blind ? blind.prompt + '\nInclude grammarMistakes and fallacies as arrays only for clear examples.' + (attempt ? '\nRecheck all eight marks and both coaching fields per speaker.' : '') :
           attempt ? judgePrompt + '\nReturn one valid JSON object only. Check that the winner agrees with the scores.' : judgePrompt
         )) judgeText += chunk;
       } catch (llmErr) {

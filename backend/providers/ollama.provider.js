@@ -138,7 +138,8 @@ class OllamaProvider extends BaseProvider {
     if (session.blind && session.judging) {
       const systemPrompt = buildSystemPrompt(session);
       return { systemPrompt, messages: [
-        { role: 'system', content: systemPrompt }, { role: 'user', content: userArgument },
+        { role: 'system', content: systemPrompt }, { role: 'user', content: (session.judgeContext || userArgument) +
+          '\nUse at most eight words each for strength and improvement. Return only the required fields.' },
       ] };
     }
     if (session.singleJudge && session.judging) {
@@ -150,16 +151,9 @@ class OllamaProvider extends BaseProvider {
       ] };
     }
     const history = (session.conversationHistory || []).slice(-6);
-    const previousAiReplies = history
-      .filter(m => m.role === 'assistant')
-      .map(m => m.content)
-      .slice(-3);
-
-    const systemPrompt = buildSystemPrompt(session) +
-      (!session.judging ? '\nGive one focused rebuttal and a question in at most 35 words.' : '') +
-      (previousAiReplies.length > 0
-        ? `\n\n=== YOUR PREVIOUS RESPONSES (DO NOT REPEAT THESE) ===\n${previousAiReplies.map((r, i) => `Round ${i + 1}: ${r.slice(0, 100)}...`).join('\n')}`
-        : '');
+    // The history below already includes the previous replies. Repeating
+    // them in the system message increases local prompt processing time.
+    const systemPrompt = buildSystemPrompt(session);
 
     return {
       messages: [
@@ -168,7 +162,8 @@ class OllamaProvider extends BaseProvider {
           role: m.role === 'assistant' ? 'assistant' : 'user',
           content: m.content,
         })),
-        { role: 'user', content: userArgument },
+        { role: 'user', content: session.judging ? userArgument : userArgument +
+          '\nGive one direct counterargument and a question in two short sentences. Limit the reply to 35 words.' },
       ],
       systemPrompt,
     };

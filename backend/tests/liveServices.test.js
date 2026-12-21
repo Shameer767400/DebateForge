@@ -145,3 +145,19 @@ test('recent provider headroom reduces pacing and a 429 restores the conservativ
     expect(provider.nextSlot - Date.now()).toBe(4000);
   } finally { jest.useRealTimers(); }
 });
+
+test('local judging requests the anonymous rubric and only supplies the debate transcript once', async () => {
+  const provider = new OllamaProvider();
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: Readable.from(['{"message":{"content":"{}"},"done":true}']) });
+  const session = { judging: true, singleJudge: true, blind: true, judgeContext: 'Anonymous transcript' };
+  for await (const token of provider.stream(session, 'Extended cloud instructions')) expect(token).toBe('{}');
+  const body = axios.post.mock.calls[0][1];
+  expect(body.format.required).toEqual(['A', 'B']);
+  expect(body.format.properties.A).toEqual(body.format.properties.B);
+  expect(body.messages.at(-1).content).toContain('Anonymous transcript');
+  expect(body.messages.at(-1).content).not.toContain('Extended cloud instructions');
+  const { messages } = provider._buildMessages({
+    conversationHistory: [{ role: 'assistant', content: 'Earlier reply' }],
+  }, 'Current proposal');
+  expect(JSON.stringify(messages).match(/Earlier reply/g)).toHaveLength(1);
+});
