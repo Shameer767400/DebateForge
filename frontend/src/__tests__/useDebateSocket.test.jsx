@@ -10,6 +10,7 @@ const mockSocket = {
   }),
   emit: vi.fn(),
   disconnect: vi.fn(),
+  connect: vi.fn(),
 };
 
 vi.mock('socket.io-client', () => ({
@@ -26,6 +27,8 @@ describe('useDebateSocket TTS queue & hang recovery', () => {
     mockSocket.on.mockClear();
     mockSocket.emit.mockClear();
     mockSocket.disconnect.mockClear();
+    mockSocket.connected = true;
+    mockSocket.connect.mockClear();
 
     spokenUtterances = [];
     mockSynth = {
@@ -89,6 +92,27 @@ describe('useDebateSocket TTS queue & hang recovery', () => {
     act(() => handlers.disconnect('transport close'));
     expect(result.current.sendText('offline')).toBe(false);
     expect(mockSocket.emit.mock.calls.filter(([event]) => event === 'transcript_direct')).toHaveLength(1);
+  });
+
+  it('waits for a stale slot on reconnect without resending a turn or retrying auth errors', () => {
+    const onEvent = vi.fn();
+    renderHook(() => useDebateSocket('room', { onEvent }));
+    act(() => { handlers.connect(); handlers.debate_joined({}); });
+    mockSocket.connected = false;
+    act(() => {
+      handlers.disconnect('ping timeout');
+      handlers.connect_error(new Error('Too many connections. Close other tabs.'));
+      vi.advanceTimersByTime(3000);
+    });
+    expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+    act(() => { handlers.connect(); handlers.debate_joined({}); });
+    expect(onEvent).toHaveBeenCalledWith('room_rejoined', {});
+    act(() => {
+      handlers.connect_error(new Error('Invalid token'));
+      vi.advanceTimersByTime(60000);
+    });
+    expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+    expect(mockSocket.emit.mock.calls.some(([key]) => key === 'transcript_direct')).toBe(false);
   });
 
   it('chunks long AI responses into <=135 char utterances, prefers local voice, and clears isAISpeaking cleanly', () => {

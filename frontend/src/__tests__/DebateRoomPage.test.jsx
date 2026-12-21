@@ -121,6 +121,26 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
     expect(screen.getByText('A saved response')).toBeInTheDocument();
   });
 
+  it('recovers a missed response and score after rejoining without a duplicate message', async () => {
+    renderDebateRoom();
+    await screen.findByText('AI will replace all human jobs within 20 years');
+    act(() => {
+      latestOnEvent('transcript_final', { text: 'Our argument' });
+      latestOnEvent('ai_thinking', {});
+    });
+    mockApiGet.mockResolvedValue({data: {debate: {
+      format: 'freeform', status: 'active', totalRounds: 1, arguments: [
+        {speaker: 'user', content: 'Our argument', scores: {overall: 64, logic: 63}},
+        {speaker: 'ai', content: 'Missed reply'},
+      ],
+    }}});
+    act(() => latestOnEvent('room_rejoined', {}));
+    expect(await screen.findByText('Missed reply')).toBeInTheDocument();
+    expect(screen.getAllByText('Our argument')).toHaveLength(1);
+    expect(screen.getByPlaceholderText(/type your argument/i)).toBeEnabled();
+    expect(screen.getByText(/Logic: 63/)).toBeInTheDocument();
+  });
+
   it('renders both language selector and End Debate button visibly in the topbar', async () => {
     renderDebateRoom();
 

@@ -460,8 +460,13 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     });
 
     socketRef.current = socket;
+    let joinedBefore = false;
+    let retryTimer;
+    let slotRetries = 0;
+    const slotDelays = [3000, 6000, 12000, 20000, 20000];
 
     socket.on('connect', () => {
+      clearTimeout(retryTimer);
       debateJoinedRef.current = false;
       setConnected(false);
       const isReconnect = connectCountRef.current > 0;
@@ -497,6 +502,16 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
       debateJoinedRef.current = false;
       setConnected(false);
       stopAllTTS();
+      // Middleware denials stop Socket.IO's automatic transport retries.
+      // A dropped connection may still occupy a slot until heartbeat expiry.
+      clearTimeout(retryTimer);
+      if (joinedBefore && err?.message === 'Too many connections. Close other tabs.' &&
+          slotRetries < slotDelays.length) {
+        retryTimer = setTimeout(() => {
+          if (socketRef.current === socket && !socket.connected && !socket.active) socket.connect();
+        }, slotDelays[slotRetries++]);
+        return;
+      }
       onEventRef.current?.('error', {
         message: `Socket connection failed: ${err?.message || 'unknown error'}`,
       });
@@ -506,6 +521,9 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     SERVER_EVENTS.forEach((event) => {
       socket.on(event, (data) => {
         if (event === 'debate_joined') {
+          if (joinedBefore) onEventRef.current?.('room_rejoined', {});
+          joinedBefore = true;
+          slotRetries = 0;
           debateJoinedRef.current = true;
           setConnected(true);
         }
@@ -599,6 +617,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     });
 
     return () => {
+      clearTimeout(retryTimer);
       socket.disconnect();
       socketRef.current = null;
       setConnected(false);

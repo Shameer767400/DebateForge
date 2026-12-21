@@ -314,6 +314,9 @@ export default function DebateRoomPage() {
   const [fallacyAlert,   setFallacyAlert]   = useState(null);
   const [fallacyHistory, setFallacyHistory] = useState([]);
   const [round,          setRound]          = useState(1);
+  const [rejoins, setRejoins] = useState(0);
+  const roundRef = useRef(1);
+  roundRef.current = round;
   const [timerMax,       setTimerMax]       = useState(DEFAULT_TIMER_MAX);
   const [timer,          setTimer]          = useState(DEFAULT_TIMER_MAX);
   const [userWins,       setUserWins]       = useState(0);
@@ -625,6 +628,10 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
         if (data?.message) toast.info(data.message);
         break;
 
+      case 'room_rejoined':
+        setRejoins(count => count + 1);
+        break;
+
       case 'debate_joined':
         if (data?.roomCode || data?.participants || data?.status) {
           setDebateInfo((prev) => ({
@@ -788,10 +795,20 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 speakerName: arg.speakerName, speakerUserId: arg.speakerUserId,
                 scores: Number.isFinite(arg.scores?.overall) ? arg.scores : null,
               }));
-              setMessages(prev => prev.length ? prev : saved);
+              const missedTurn = rejoins > 0 && data.totalRounds >= roundRef.current;
+              setMessages(prev => !prev.length || missedTurn ? saved : prev);
+              if (missedTurn) {
+                activeStreamingTurnIdRef.current = null;
+                setPhase(prev => ['processing', 'ai_speaking'].includes(prev) ? 'user_turn' : prev);
+                setTimerKey(k => k + 1);
+                if (data.format === 'freeform' && data.totalRounds >= 6 && !data.endedAt) {
+                  endEmittedRef.current = true;
+                  setIsEvaluating(true);
+                }
+              }
               setRound(prev => Math.max(prev, (data.totalRounds || 0) + 1));
               const latest = [...saved].reverse().find(m => m.speaker === 'user');
-              if (latest) setCurrentScores(prev => Object.keys(prev).length ? prev : latest.scores || { unavailable: true });
+              if (latest) setCurrentScores(prev => !missedTurn && Object.keys(prev).length ? prev : latest.scores || { unavailable: true });
             }
             if (data?.language) {
               setDebateLanguage(data.language);
@@ -836,7 +853,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
     fetchDebate();
     return () => { mounted = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debateId]);
+  }, [debateId, rejoins]);
 
   /* ── Real-time sync guard for GD Waiting Room & Host End-Debate termination ──
        Ensures friends waiting on mobile/background tabs automatically enter Round 1
