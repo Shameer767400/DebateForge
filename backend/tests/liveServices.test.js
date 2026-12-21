@@ -37,3 +37,26 @@ test('unconfigured delivery never claims an OTP was sent', async () => {
   await request(app).post('/api/auth/resend-verification-otp')
     .set('Cookie', registration.headers['set-cookie']).send({}).expect(503);
 });
+
+test('concurrent requests rotate configured keys and skip cooling keys', () => {
+  const provider = new OllamaProvider();
+  const keys = ['a', 'b', 'c'];
+  const next = () => provider._getNextAvailableKeyIndex(keys);
+  expect([next(), next(), next(), next()]).toEqual([0, 1, 2, 0]);
+  provider._markKeyLimited(1);
+  expect([next(), next()]).toEqual([2, 0]);
+  provider._markKeyLimited(2);
+  provider._markKeyLimited(0);
+  expect(next()).toBe(-1);
+});
+
+test('local single debate judges have bounded structured output with full context', async () => {
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: Readable.from(['{"message":{"content":"{}"},"done":true}']) });
+  const provider = new OllamaProvider();
+  const session = { judging: true, singleJudge: true, judgeContext: 'round one through round six' };
+  for await (const token of provider.stream(session, 'long prompt')) expect(token).toBe('{}');
+  const body = axios.post.mock.calls[0][1];
+  expect(body.format.required).toContain('feedback');
+  expect(body.messages.at(-1).content).toContain(session.judgeContext);
+  expect(body.options.num_predict).toBeLessThan(500);
+});

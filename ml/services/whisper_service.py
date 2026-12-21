@@ -144,7 +144,7 @@ async def _transcribe_gemini(audio_bytes: bytes, topic: str = "", mime_type: str
     try:
         if not _gemini_key:
             raise RuntimeError('Gemini transcription is not configured')
-        model = genai.GenerativeModel("gemini-2.0-flash")
+        model = genai.GenerativeModel(os.getenv("GEMINI_STT_MODEL") or "gemini-3.5-flash-lite")
 
         # Map typical content types to standard ones supported by Gemini API
         gemini_mime = mime_type
@@ -176,7 +176,7 @@ async def _transcribe_gemini(audio_bytes: bytes, topic: str = "", mime_type: str
                  "TEXT: <transcribed text>"
         )
 
-        response = await model.generate_content_async([prompt, audio_part])
+        response = await model.generate_content_async([prompt, audio_part], request_options={"timeout": 18, "retry": None})
         raw_text = response.text.strip()
 
         # Parse LANG: and TEXT: from response
@@ -223,7 +223,7 @@ async def _transcribe_gemini(audio_bytes: bytes, topic: str = "", mime_type: str
         }
 
     except Exception as e:
-        logging.error(f"[GEMINI-TRANSCRIPTION] Error: {e}")
+        logging.error("[GEMINI-TRANSCRIPTION] Request failed (%s)", type(e).__name__)
         return {
             "text": "",
             "language": "en",

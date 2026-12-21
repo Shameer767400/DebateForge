@@ -26,6 +26,7 @@ class BaseProvider {
   constructor() {
     /** @type {Map<number, number>} Tracks rate-limited key indices → timestamp */
     this._rateLimitedKeys = new Map();
+    this._nextKey = 0;
 
     /** @type {number} Cooldown before retrying a failed key (ms) */
     this.RATE_LIMIT_COOLDOWN_MS = 60_000;
@@ -104,10 +105,12 @@ class BaseProvider {
    */
   _getNextAvailableKeyIndex(keys) {
     const now = Date.now();
-    for (let i = 0; i < keys.length; i++) {
+    for (let offset = 0; offset < keys.length; offset++) {
+      const i = (this._nextKey + offset) % keys.length;
       const failedAt = this._rateLimitedKeys.get(i);
       if (!failedAt || (now - failedAt) > this.RATE_LIMIT_COOLDOWN_MS) {
         this._rateLimitedKeys.delete(i);
+        this._nextKey = (i + 1) % keys.length;
         return i;
       }
     }

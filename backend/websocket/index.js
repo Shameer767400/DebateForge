@@ -999,6 +999,7 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
     const historyContent = session.format === 'group_discussion' && speakerName
       ? `${speakerName}: ${transcript}`
       : transcript;
+    const priorHistory = session.conversationHistory.slice(-6);
     session.conversationHistory.push({ role: 'user', content: historyContent });
     session.conversationHistory = trimHistory(session.conversationHistory);
 
@@ -1043,7 +1044,7 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
     }
 
     // Providers enforce request timeouts. Never treat a delayed or failed stream as a completed turn.
-    for await (const chunk of aiOrchestrator.streamResponse(session, transcript)) {
+    for await (const chunk of aiOrchestrator.streamResponse({ ...session, conversationHistory: priorHistory }, historyContent)) {
       fullAiText += chunk; // keep raw text for conversation history
       const cleanChunk = sanitizeAiChunk(chunk);
       cleanAiText += cleanChunk;
@@ -1285,7 +1286,7 @@ async function runJudgeScoring(socket, session, debateId, isForfeit = false, tzO
           + '. Each value must use the same result schema and evaluate only that speaker.' : '')
       : '';
 
-    const judgePrompt = `You are an impartial debate judge and practice coach.
+    const judgeContext = `You are an impartial debate judge and practice coach.
 Review this complete debate transcript and score both sides.${forfeitContext}${gdPromptContext}
 
 TOPIC: ${session.topic}
@@ -1297,7 +1298,8 @@ FULL TRANSCRIPT:
 ${debate.arguments.map(a =>
   `[${a.speakerUserId || a.speaker}]: ${a.content}`
 ).join('\n\n')}
-${mlScoresText}
+${mlScoresText}`;
+    const judgePrompt = `${judgeContext}
 
 Provide a strict but constructive report card for the user.
 Identify their strongest points, their weakest habits, grammatical mistakes, and the exact things they must improve next time.
@@ -1323,7 +1325,7 @@ Use "user", "ai" or "draw" for winner. Never copy example values.`;
     let judgeText = '';
     try {
       for await (const chunk of aiOrchestrator.streamResponse(
-        { ...session, judging: true, round: 1, conversationHistory: [] },
+        { ...session, judging: true, singleJudge: !isMultiplayerGD, judgeContext, round: 1, conversationHistory: [] },
         judgePrompt
       )) {
         judgeText += chunk;

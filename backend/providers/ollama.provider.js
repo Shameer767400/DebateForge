@@ -17,6 +17,20 @@ const { createInterface } = require('node:readline');
 const BaseProvider = require('./base.provider');
 const { buildSystemPrompt } = require('../utils/llm.utils');
 
+// Constrain local single-speaker output so concurrent judges spend time on the
+// transcript rather than generating long prose or whitespace in JSON mode.
+const score = { type: 'integer', minimum: 0, maximum: 100 };
+const report = {
+  type: 'object',
+  properties: {
+    userScore: score, aiScore: score, winner: { enum: ['user', 'ai', 'draw'] },
+    feedback: { type: 'string' }, userStrengths: { type: 'string' },
+    userWeaknesses: { type: 'string' }, areasToImprove: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['userScore', 'aiScore', 'winner', 'feedback', 'userStrengths', 'userWeaknesses', 'areasToImprove'],
+  additionalProperties: false,
+};
+
 class OllamaProvider extends BaseProvider {
   constructor() {
     super();
@@ -44,11 +58,11 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
-          ...(session.judging ? { format: 'json' } : {}),
+          ...(session.judging ? { format: session.singleJudge ? report : 'json' } : {}),
           stream: false,
           options: {
             temperature: session.judging ? 0.1 : 0.7,
-            num_predict: session.judging ? 2400 : 160,
+            num_predict: session.judging ? (session.singleJudge ? 420 : 2400) : 160,
             top_p: 0.92,
             repeat_penalty: 1.25,
             seed: Math.floor(Math.random() * 2147483647),
@@ -81,11 +95,11 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
-          ...(session.judging ? { format: 'json' } : {}),
+          ...(session.judging ? { format: session.singleJudge ? report : 'json' } : {}),
           stream: true,
           options: {
             temperature: session.judging ? 0.1 : 0.7,
-            num_predict: session.judging ? 2400 : 160,
+            num_predict: session.judging ? (session.singleJudge ? 420 : 2400) : 160,
             top_p: 0.92,
             repeat_penalty: 1.25,
             seed: Math.floor(Math.random() * 2147483647),
@@ -120,6 +134,14 @@ class OllamaProvider extends BaseProvider {
   }
 
   _buildMessages(session, userArgument) {
+    if (session.singleJudge && session.judging) {
+      const systemPrompt = buildSystemPrompt(session);
+      return { systemPrompt, messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: (session.judgeContext || userArgument) +
+          '\nScore each side from 0 to 100. Higher score wins, equal scores draw, forfeits lose. Write one short sentence per field and one specific improvement. Keep the report under 85 words.' },
+      ] };
+    }
     const history = (session.conversationHistory || []).slice(-6);
     const previousAiReplies = history
       .filter(m => m.role === 'assistant')
@@ -127,6 +149,7 @@ class OllamaProvider extends BaseProvider {
       .slice(-3);
 
     const systemPrompt = buildSystemPrompt(session) +
+      (!session.judging ? '\nGive one focused rebuttal and a question in at most 35 words.' : '') +
       (previousAiReplies.length > 0
         ? `\n\n=== YOUR PREVIOUS RESPONSES (DO NOT REPEAT THESE) ===\n${previousAiReplies.map((r, i) => `Round ${i + 1}: ${r.slice(0, 100)}...`).join('\n')}`
         : '');

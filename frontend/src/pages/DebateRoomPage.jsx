@@ -1156,7 +1156,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
       )));
       setPhase('user_turn');
       toast.error('AI response timed out. You can speak or type again.');
-    }, 60000);
+    }, 150_000);
     return () => clearTimeout(recoveryTimer);
   }, [phase, stopAISpeaking, toast]);
 

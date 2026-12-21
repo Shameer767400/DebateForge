@@ -230,7 +230,7 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
     expect(mockStartRecording).toHaveBeenCalledTimes(1);
   });
 
-  it('recovers back to user_turn after 60s timeout if ai_turn_complete never arrives', async () => {
+  it('keeps a queued reply active at 60s and recovers after 150s if completion never arrives', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderDebateRoom();
 
@@ -247,6 +247,10 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(screen.getByRole('button', { name: /Tap to Speak/i })).toBeDisabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90000);
     });
 
     expect(mockStopAISpeaking).toHaveBeenCalled();
