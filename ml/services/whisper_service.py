@@ -1,3 +1,5 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import io
 import logging
 import os
@@ -64,7 +66,17 @@ def get_whisper_model():
     return _whisper_model
 
 
+# Serialize access to the shared model without blocking scoring or health requests.
+_whisper_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="local-whisper")
+
+
 async def _transcribe_local(audio_bytes: bytes, topic: str = "", mime_type: str = "audio/webm") -> dict:
+    return await asyncio.get_running_loop().run_in_executor(
+        _whisper_worker, _run_local_whisper, audio_bytes, topic, mime_type
+    )
+
+
+def _run_local_whisper(audio_bytes: bytes, topic: str, mime_type: str) -> dict:
     """Transcribe audio using local Whisper model. Auto-detects language."""
     start = time.time()
 

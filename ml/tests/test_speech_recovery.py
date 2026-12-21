@@ -1,4 +1,5 @@
 import os
+import threading
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -6,6 +7,12 @@ from services import whisper_service as speech
 
 
 class SpeechRecovery(unittest.IsolatedAsyncioTestCase):
+    async def test_model_inference_runs_off_the_request_loop(self):
+        loop_thread = threading.get_ident()
+        with patch.object(speech, "_run_local_whisper", side_effect=lambda *_: threading.get_ident()):
+            worker = await speech._transcribe_local(b"x" * 3000)
+        self.assertNotEqual(worker, loop_thread)
+
     async def test_retry_without_topic_keeps_original_audio(self):
         model = Mock()
         model.transcribe.side_effect = [{"text": ""}, {"text": "Public buses.", "language": "en"}]
