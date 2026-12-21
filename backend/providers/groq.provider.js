@@ -23,6 +23,7 @@ class GroqProvider extends BaseProvider {
     this.model = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b';
     this.apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
     this.timeout = 10_000;
+    this.nextSlot = 0;
   }
 
   getName() { return 'Groq'; }
@@ -33,12 +34,20 @@ class GroqProvider extends BaseProvider {
    * Generate debate response using Groq (Llama 3.3 70B).
    * Ultra-fast inference — typically responds in under 1 second.
    */
-  async generate(session, userArgument) {
+  async generate(session, userArgument, deadline = Date.now() + 95000) {
     if (!this.isAvailable()) return null;
 
     const { messages } = this._buildMessages(session, userArgument);
 
     for (let attempt = 0; attempt < this.keys.length; attempt++) {
+      // Five immediate openings, then one new request per four seconds across
+      // turns and verdicts. Reserve synchronously so concurrent rooms cannot
+      // take the same future slot. A 429 removes the remaining burst credit.
+      const now = Date.now();
+      const slot = Math.max(now - 16000, this.nextSlot);
+      if (slot > deadline) throw new Error('QUOTA_EXHAUSTED');
+      this.nextSlot = slot + 4000;
+      if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
       const keyIndex = this._getNextAvailableKeyIndex(this.keys);
       if (keyIndex === -1) {
         console.warn(`[GROQ] All ${this.keys.length} keys rate-limited`); // eslint-disable-line no-console
@@ -77,6 +86,7 @@ class GroqProvider extends BaseProvider {
 
         if (status === 429 || status === 401 || status === 403) {
           this._markKeyLimited(keyIndex, e.response);
+          if (status === 429) this.nextSlot = Math.max(Date.now(), this.nextSlot);
           continue;
         }
         break;

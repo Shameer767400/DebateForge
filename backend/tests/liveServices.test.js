@@ -80,3 +80,44 @@ test('rate-limited provider waits for Retry-After and retries only once', async 
     expect(generate).toHaveBeenCalledTimes(2);
   } finally { jest.useRealTimers(); }
 });
+
+test('five rooms get an opening burst then share paced slots for all 30 turns and five verdicts', async () => {
+  const Groq = require('../providers/groq.provider');
+  const provider = new Groq();
+  provider.keys = ['test'];
+  const starts = [];
+  jest.spyOn(axios, 'post').mockImplementation(async () => {
+    starts.push(Date.now());
+    return { data: { choices: [{ message: { content: 'ok' } }] } };
+  });
+  jest.useFakeTimers();
+  try {
+    const rooms = Array.from({ length: 5 }, async () => {
+      for (let i = 0; i < 7; i++) expect(await provider.generate({ judging: i === 6 }, 'argument')).toBe('ok');
+    });
+    await jest.advanceTimersByTimeAsync(125000);
+    await Promise.all(rooms);
+    expect(starts).toHaveLength(35);
+    expect(new Set(starts.slice(0, 5)).size).toBe(1);
+    starts.slice(5).forEach((t, i) => expect(t - starts[i + 4]).toBeGreaterThanOrEqual(4000));
+  } finally { jest.useRealTimers(); }
+});
+
+test('a second 429 during recovery waits again without emitting a duplicate reply', async () => {
+  const { getProvider } = require('../providers');
+  const { streamResponse } = require('../services/aiOrchestrator.service');
+  const groq = getProvider('groq');
+  jest.spyOn(groq, 'isAvailable').mockReturnValue(true);
+  for (const key of ['openai','ollama']) jest.spyOn(getProvider(key), 'isAvailable').mockReturnValue(false);
+  const generate = jest.spyOn(groq, 'generate').mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce('Recovered');
+  jest.spyOn(groq, 'rateLimitDelay').mockReturnValue(1000);
+  jest.useFakeTimers();
+  try {
+    const stream = streamResponse({}, 'A bus lane');
+    const response = stream.next();
+    await jest.advanceTimersByTimeAsync(8500);
+    expect((await response).value).toBe('Recovered');
+    expect((await stream.next()).done).toBe(true);
+    expect(generate).toHaveBeenCalledTimes(3);
+  } finally { jest.useRealTimers(); }
+});

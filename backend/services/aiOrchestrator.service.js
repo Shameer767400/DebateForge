@@ -93,19 +93,23 @@ async function* streamResponse(session, userArgument) {
     }
   }
 
-  // One bounded retry only for a real 429. Never replay an already streaming answer.
+  // Never replay an already streaming answer. Retry only a real 429.
   const limited = chain.map(getProvider).map(provider => ({
     provider, delay: provider?.rateLimitDelay?.() || 0,
   })).filter(item => item.delay > 0).sort((a, b) => a.delay - b.delay)[0];
   if (limited) {
-    const delay = limited.delay + 100 + Math.floor(Math.random() * 1500);
-    if (Date.now() - started + delay < 95000) {
+    const deadline = started + 95000;
+    for (let retry = 0; retry < 3; retry++) {
+      const cooldown = limited.provider.rateLimitDelay();
+      const delay = Math.max(cooldown, retry * 4000) + 100 + Math.floor(Math.random() * 1500);
+      if (Date.now() + delay >= deadline) break;
       await new Promise(resolve => setTimeout(resolve, delay));
-      const response = await limited.provider.generate(session, userArgument);
+      const response = await limited.provider.generate(session, userArgument, deadline);
       if (response) {
         yield response;
         return;
       }
+      if (!limited.provider.rateLimitDelay()) break;
     }
     throw new Error('QUOTA_EXHAUSTED');
   }
