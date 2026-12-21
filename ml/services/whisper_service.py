@@ -97,8 +97,12 @@ async def _transcribe_local(audio_bytes: bytes, topic: str = "", mime_type: str 
             fp16=False,  # Set True if you have a GPU
         )
 
+        # A topic hint can suppress short utterances. Retry the same recording
+        # once without the hint, keeping Whisper's silence detection enabled.
+        if topic and not (result.get("text") or "").strip():
+            result = model.transcribe(tmp_path, language=None, initial_prompt=None, fp16=False)
         os.unlink(tmp_path)
-        text = result["text"].strip()
+        text = (result.get("text") or "").strip()
         detected_lang = result.get("language", "en")  # e.g. 'hi', 'fr', 'en'
 
         # Remove filler words
@@ -111,6 +115,9 @@ async def _transcribe_local(audio_bytes: bytes, topic: str = "", mime_type: str 
 
         elapsed = round((time.time() - start) * 1000)
         words = len(text.split())
+        if not words:
+            return {"text": "", "language": detected_lang, "duration_ms": elapsed,
+                    "word_count": 0, "success": False, "error": "No speech detected"}
         logging.info(f"[WHISPER LOCAL] {words} words in {elapsed}ms | lang={detected_lang}")
 
         return {
@@ -186,7 +193,7 @@ async def _transcribe_gemini(audio_bytes: bytes, topic: str = "", mime_type: str
         if "LANG:" in raw_upper or "TEXT:" in raw_upper:
             import re as _re
             lang_match = _re.search(r'LANG:\s*([a-zA-Z]{2,3})', raw_text, _re.IGNORECASE)
-            text_match = _re.search(r'TEXT:\s*(.+)', raw_text, _re.IGNORECASE | _re.DOTALL)
+            text_match = _re.search(r'TEXT:\s*(.*)', raw_text, _re.IGNORECASE | _re.DOTALL)
             if lang_match:
                 detected_lang = lang_match.group(1).lower()
             if text_match:
@@ -212,6 +219,9 @@ async def _transcribe_gemini(audio_bytes: bytes, topic: str = "", mime_type: str
 
         elapsed = round((time.time() - start) * 1000)
         words = len(text.split())
+        if not words:
+            return {"text": "", "language": detected_lang, "duration_ms": elapsed,
+                    "word_count": 0, "success": False, "error": "No speech detected"}
         logging.info(f"[GEMINI-TRANSCRIPTION] {words} words transcribed in {elapsed}ms | lang={detected_lang}")
 
         return {
@@ -328,6 +338,9 @@ async def _transcribe_openai_whisper(audio_bytes: bytes, topic: str = "", mime_t
 
         elapsed = round((time.time() - start) * 1000)
         words = len(text.split())
+        if not words:
+            return {"text": "", "language": detected_lang, "duration_ms": elapsed,
+                    "word_count": 0, "success": False, "error": "No speech detected"}
         logging.info(f"[OPENAI-TRANSCRIPTION] {words} words transcribed in {elapsed}ms | lang={detected_lang}")
 
         return {
