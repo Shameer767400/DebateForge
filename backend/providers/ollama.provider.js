@@ -19,6 +19,7 @@ const { buildSystemPrompt } = require('../utils/llm.utils');
 
 // Constrain local single-speaker output so concurrent judges spend time on the
 // transcript rather than generating long prose or whitespace in JSON mode.
+const { schema } = require('../services/blindJudge');
 const score = { type: 'integer', minimum: 0, maximum: 100 };
 const report = {
   type: 'object',
@@ -58,14 +59,14 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
-          ...(session.judging ? { format: session.singleJudge ? report : 'json' } : {}),
+          ...(session.judging ? { format: session.blind ? schema : session.singleJudge ? report : 'json' } : {}),
           stream: false,
           options: {
-            temperature: session.judging ? 0.1 : 0.7,
+            temperature: session.judging ? 0 : 0.7,
             num_predict: session.judging ? (session.singleJudge ? 420 : 2400) : 160,
             top_p: 0.92,
             repeat_penalty: 1.25,
-            seed: Math.floor(Math.random() * 2147483647),
+            seed: session.judging ? 42 : Math.floor(Math.random() * 2147483647),
           },
         },
         { timeout: 60_000 }
@@ -95,14 +96,14 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
-          ...(session.judging ? { format: session.singleJudge ? report : 'json' } : {}),
+          ...(session.judging ? { format: session.blind ? schema : session.singleJudge ? report : 'json' } : {}),
           stream: true,
           options: {
-            temperature: session.judging ? 0.1 : 0.7,
+            temperature: session.judging ? 0 : 0.7,
             num_predict: session.judging ? (session.singleJudge ? 420 : 2400) : 160,
             top_p: 0.92,
             repeat_penalty: 1.25,
-            seed: Math.floor(Math.random() * 2147483647),
+            seed: session.judging ? 42 : Math.floor(Math.random() * 2147483647),
           },
         },
         { responseType: 'stream', timeout: 120_000 }
@@ -134,6 +135,12 @@ class OllamaProvider extends BaseProvider {
   }
 
   _buildMessages(session, userArgument) {
+    if (session.blind && session.judging) {
+      const systemPrompt = buildSystemPrompt(session);
+      return { systemPrompt, messages: [
+        { role: 'system', content: systemPrompt }, { role: 'user', content: userArgument },
+      ] };
+    }
     if (session.singleJudge && session.judging) {
       const systemPrompt = buildSystemPrompt(session);
       return { systemPrompt, messages: [

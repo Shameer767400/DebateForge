@@ -60,6 +60,7 @@ const { SCORE_THRESHOLDS, MAX_ROUNDS } = require('../config/constants');
 // Services
 const DebateFormatEngine = require('../services/formatEngine.service');
 const aiOrchestrator = require('../services/aiOrchestrator.service');
+const { blindJudge } = require('../services/blindJudge');
 const fallacyService = require('../services/fallacyDetection.service');
 const scoringService = require('../services/scoring.service');
 const translationService = require('../services/translation.service');
@@ -981,18 +982,22 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
     }).catch(err => secLogger.error('[WS] Fallacy error:', err.message));
 
     let scoresResult = {};
-    const scorerPromise = scoringService.scoreArgument({
-      argument:    transcript,
-      topic:       session.topic,
-      context:     historyCtx,
-      turnNumber: session.round,
-    }).then(async (res) => {
-      scoresResult = validTurn(res) ? res : { unavailable: true };
-      socket.emit('scores_update', scoresResult);
-    }).catch(err => {
-      secLogger.error('[WS] Scorer error:', err.message);
-      socket.emit('scores_update', { unavailable: true });
-    });
+    const scoreInput = {
+      argument: transcript, topic: session.topic, context: historyCtx, turnNumber: session.round,
+    };
+    // Overlap one transient scoring retry with generation. Reuse the original
+    // turn number, even if generation has advanced the in-memory session.
+    const scorerPromise = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, 200 + Math.random() * 400));
+        const result = await scoringService.scoreArgument(scoreInput);
+        if (validTurn(result)) {
+          scoresResult = result;
+          return;
+        }
+      }
+      scoresResult = { unavailable: true };
+    })().catch(() => { scoresResult = { unavailable: true }; });
 
     const weaknessPromise = callMLService(`/memory/weaknesses/${session.userId}`, null, 'GET')
       .then((res) => {
@@ -1207,6 +1212,8 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
     }
 
     const judging = readyToJudge || (fmt === 'freeform' && session.round > MAX_ROUNDS);
+    // Never attach a late score from a failed AI request to the next argument.
+    socket.emit('scores_update', scoresResult);
     // Acknowledgement means the transcript is durable.
     roomTarget.emit('ai_turn_complete', {
       fullText: finalText,
@@ -1266,6 +1273,7 @@ async function runJudgeScoring(socket, session, debateId, isForfeit = false, tzO
     // Retry only missing assessments, using the original saved text and preceding context.
     // Never substitute a score or change an already completed debate.
     const recovered = {};
+    const recoveredTurns = [];
     for (const [index, arg] of debate.arguments.entries()) {
       if (arg.speaker !== 'user' || validTurn(arg.scores)) continue;
       const scores = await scoringService.scoreArgument({
@@ -1276,6 +1284,7 @@ async function runJudgeScoring(socket, session, debateId, isForfeit = false, tzO
       if (!validTurn(scores)) return await finishUnranked();
       const { logic, clarity, evidence, overall } = scores;
       arg.scores = { logic, clarity, evidence, overall };
+      recoveredTurns.push(arg);
       recovered[`arguments.${index}.scores`] = { logic, clarity, evidence, overall };
     }
     const userFallacies = userArgs
@@ -1344,13 +1353,15 @@ Respond ONLY in this JSON format:
 Use integer scores from 0 to 100. Higher score wins, equal scores draw, forfeits lose.
 Use "user", "ai" or "draw" for winner. Never copy example values.`;
 
+    const blind = !isGD && !isForfeit ? blindJudge(session.topic, debate.arguments) : null;
     const started = Date.now();
     let raw;
     for (let attempt = 0; attempt < 2; attempt++) {
       let judgeText = '';
       try {
         for await (const chunk of aiOrchestrator.streamResponse(
-          { ...session, judging: true, singleJudge: !isMultiplayerGD, judgeContext, round: 1, conversationHistory: [] },
+          { ...session, judging: true, singleJudge: !isMultiplayerGD, blind: !!blind, judgeContext: blind?.prompt || judgeContext, round: 1, conversationHistory: [] },
+          blind ? blind.prompt + (attempt ? '\nRecheck all eight marks and both coaching fields per speaker.' : '') :
           attempt ? judgePrompt + '\nReturn one valid JSON object only. Check that the winner agrees with the scores.' : judgePrompt
         )) judgeText += chunk;
       } catch (llmErr) {
@@ -1362,6 +1373,7 @@ Use "user", "ai" or "draw" for winner. Never copy example values.`;
       } catch {
         raw = null;
       }
+      if (blind) raw = blind.verdict(raw);
       const valid = isMultiplayerGD
         ? participantIds.includes(session.userId) && participantIds.every(id => validVerdict(raw?.participantVerdicts?.[id], isForfeit))
         : validVerdict(raw, isForfeit);
@@ -1381,11 +1393,21 @@ Use "user", "ai" or "draw" for winner. Never copy example values.`;
       }
     }
     const hostVerdict = isMultiplayerGD ? participantVerdicts[session.userId] : sanitizeJudgeResponse(raw);
+    if (blind) hostVerdict.rubric = raw.rubric;
     const claimed = await Debate.findOneAndUpdate(
       { _id: debateId, userId: session.userId, endedAt: null, status: { $ne: 'completed' } },
       { ...recovered, judgeScore: hostVerdict, participants: debate.participants, currentPhase: 'judging', status: 'completed' }
     );
     if (!claimed) return;
+    // Only the winning completion claim can count backfilled practice scores.
+    for (const arg of recoveredTurns) {
+      const uid = arg.speakerUserId || session.userId;
+      const { logic, evidence, clarity, overall } = arg.scores;
+      await User.findByIdAndUpdate(uid, { $inc: {
+        totalLogicScore: logic, totalEvidenceScore: evidence, totalClarityScore: clarity, totalScoredTurns: 1,
+      } }).catch(() => secLogger.warn('[WS] Recovered score profile update failed'));
+      timeSeries.recordDebateScore(uid, overall, session.format).catch(() => {});
+    }
     for (const [id, verdict] of Object.entries(participantVerdicts)) {
       if (id !== session.userId) await persistReportCard(id, verdict).catch(() => {});
     }

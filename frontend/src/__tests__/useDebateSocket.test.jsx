@@ -80,6 +80,17 @@ describe('useDebateSocket TTS queue & hang recovery', () => {
     vi.useRealTimers();
   });
 
+  it('accepts text only after joining and blocks it again after disconnect', () => {
+    const { result } = renderHook(() => useDebateSocket('debate-123'));
+    act(() => handlers.connect());
+    expect(result.current.sendText('before join')).toBe(false);
+    act(() => handlers.debate_joined({}));
+    act(() => { expect(result.current.sendText('joined')).toBe(true); });
+    act(() => handlers.disconnect('transport close'));
+    expect(result.current.sendText('offline')).toBe(false);
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === 'transcript_direct')).toHaveLength(1);
+  });
+
   it('chunks long AI responses into <=135 char utterances, prefers local voice, and clears isAISpeaking cleanly', () => {
     const { result } = renderHook(() => useDebateSocket('debate-1', { preferredLang: 'en' }));
 

@@ -24,6 +24,8 @@ class GroqProvider extends BaseProvider {
     this.apiUrl = 'https://api.groq.com/openai/v1/chat/completions';
     this.timeout = 10_000;
     this.nextSlot = 0;
+    this.fastUntil = 0;
+    this.slowUntil = 0;
   }
 
   getName() { return 'Groq'; }
@@ -40,13 +42,14 @@ class GroqProvider extends BaseProvider {
     const { messages } = this._buildMessages(session, userArgument);
 
     for (let attempt = 0; attempt < this.keys.length; attempt++) {
-      // Five immediate openings, then one new request per four seconds across
+      // Five immediate openings, then pace subsequent requests across
       // turns and verdicts. Reserve synchronously so concurrent rooms cannot
       // take the same future slot. A 429 removes the remaining burst credit.
       const now = Date.now();
-      const slot = Math.max(now - 16000, this.nextSlot);
+      const interval = now < this.fastUntil && now >= this.slowUntil ? 3000 : 4000;
+      const slot = Math.max(now - 4 * interval, this.nextSlot);
       if (slot > deadline) throw new Error('QUOTA_EXHAUSTED');
-      this.nextSlot = slot + 4000;
+      this.nextSlot = slot + interval;
       if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
       const keyIndex = this._getNextAvailableKeyIndex(this.keys);
       if (keyIndex === -1) {
@@ -57,23 +60,24 @@ class GroqProvider extends BaseProvider {
       const keyLabel = keyIndex === 0 ? 'primary' : `key-${keyIndex + 1}`;
 
       try {
-        const response = await Promise.race([
-          axios.post(this.apiUrl, {
-            model: this.model,
-            messages,
-            max_tokens: session.judging ? 2400 : 500,
-            temperature: session.judging ? 0.2 : 0.7,
-          }, {
-            headers: {
-              'Authorization': `Bearer ${this.keys[keyIndex]}`,
-              'Content-Type': 'application/json',
-            },
-            timeout: this.timeout,
-          }),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Groq timed out')), this.timeout)
-          ),
-        ]);
+        const response = await axios.post(this.apiUrl, {
+          model: this.model,
+          messages,
+          max_tokens: session.blind ? 850 : session.judging ? 2400 : 500,
+          temperature: session.judging ? 0 : 0.7,
+        }, {
+          headers: {
+            Authorization: `Bearer ${this.keys[keyIndex]}`,
+            'Content-Type': 'application/json',
+          },
+          timeout: this.timeout,
+          signal: AbortSignal.timeout(this.timeout),
+        });
+        // Accelerate only with recent headroom on both provider counters.
+        // Any 429 locks the whole process back to conservative pacing.
+        const h = response.headers;
+        this.fastUntil = Number(h?.['x-ratelimit-remaining-tokens']) >= 12000 &&
+          Number(h?.['x-ratelimit-remaining-requests']) >= 40 ? Date.now() + 15000 : 0;
 
         const text = response.data?.choices?.[0]?.message?.content;
         if (text?.trim()) {
@@ -86,7 +90,10 @@ class GroqProvider extends BaseProvider {
 
         if (status === 429 || status === 401 || status === 403) {
           this._markKeyLimited(keyIndex, e.response);
-          if (status === 429) this.nextSlot = Math.max(Date.now(), this.nextSlot);
+          if (status === 429) {
+            this.slowUntil = Date.now() + 120000;
+            this.nextSlot = Math.max(Date.now(), this.nextSlot);
+          }
           continue;
         }
         break;

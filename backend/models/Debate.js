@@ -185,6 +185,15 @@ const DebateSchema = new Schema(
       enum: ['opening', 'rebuttal', 'cross_examination', 'closing', 'judging', 'ended'],
     },
     judgeScore: {
+      rubric: {
+        type: [{
+          _id: false,
+          criterion: { type: String, enum: ['reasoning', 'support', 'engagement', 'clarity'] },
+          user: { type: Number, min: 0, max: 25 },
+          ai: { type: Number, min: 0, max: 25 },
+        }],
+        default: undefined,
+      },
       userScore: { type: Number, default: null },
       aiScore: { type: Number, default: null },
       feedback: { type: String, default: null },

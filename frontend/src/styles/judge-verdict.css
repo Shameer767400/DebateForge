@@ -410,3 +410,23 @@
     font-size: 0.75rem;
   }
 }
+
+.judge-rubric {
+  width: 100%;
+  margin: 1rem 0;
+  border-collapse: collapse;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.judge-rubric caption {
+  text-align: left;
+  color: inherit;
+  padding-bottom: .5rem;
+}
+.judge-rubric th, .judge-rubric td {
+  padding: .45rem;
+  text-align: right;
+  border-bottom: 1px solid rgba(255,255,255,.14);
+}
+.judge-rubric th:first-child { text-align: left; }
+.judge-rubric tbody th { font-weight: 500; }

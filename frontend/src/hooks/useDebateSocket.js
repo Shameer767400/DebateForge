@@ -462,7 +462,8 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      setConnected(true);
+      debateJoinedRef.current = false;
+      setConnected(false);
       const isReconnect = connectCountRef.current > 0;
       connectCountRef.current += 1;
       // Always (re)join — handles both initial join and reconnections.
@@ -486,12 +487,14 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
       if (process.env.NODE_ENV === 'development') {
         console.log('[useDebateSocket] disconnected:', reason);
       }
+      debateJoinedRef.current = false;
       setConnected(false);
       stopAllTTS();
     });
 
     socket.on('connect_error', (err) => {
       console.error('[useDebateSocket] connect_error:', err?.message || err);
+      debateJoinedRef.current = false;
       setConnected(false);
       stopAllTTS();
       onEventRef.current?.('error', {
@@ -502,6 +505,10 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
     /* subscribe to all server events */
     SERVER_EVENTS.forEach((event) => {
       socket.on(event, (data) => {
+        if (event === 'debate_joined') {
+          debateJoinedRef.current = true;
+          setConnected(true);
+        }
         if (event === 'debate_ended' || event === 'judge_verdict') {
           isRecordingRef.current = false;
           shouldKeepRecognizingRef.current = false;
@@ -923,9 +930,10 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
 
   /** Send a typed text argument via the transcript_direct event */
   const sendText = useCallback((text) => {
-    if (!text?.trim() || !socketRef.current) return;
+    if (!text?.trim() || !socketRef.current?.connected || !debateJoinedRef.current) return false;
     stopAISpeaking();
     socketRef.current.emit('transcript_direct', { debateId, text: text.trim() });
+    return true;
   }, [debateId, stopAISpeaking]);
 
   const stopRecording = useCallback(() => {

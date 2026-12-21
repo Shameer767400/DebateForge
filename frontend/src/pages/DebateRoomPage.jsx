@@ -34,6 +34,8 @@ import '../styles/debate.css';
 import '../styles/lobby-format.css';
 import '../styles/judge-verdict.css';
 
+const rubricLabels = { reasoning: 'Reasoning', support: 'Evidence', engagement: 'Rebuttals', clarity: 'Clarity' };
+
 function escapeHtml(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -84,6 +86,13 @@ function generateReportCardPDF(judgeVerdict, debateInfo, messages) {
     .map(g => `<li>${escapeHtml(g)}</li>`).join('');
   const focusItems = (judgeVerdict.savedFocusAreas || [])
     .slice(0, 6).map(f => `<li>${escapeHtml(f)}</li>`).join('');
+
+  const breakdown = judgeVerdict.rubric?.length === 4 ? `
+    <table style="width:100%; text-align:left">
+      <caption>How each side scored · 25 points per category</caption>
+      <thead><tr><th>Category</th><th>You</th><th>AI</th></tr></thead>
+      <tbody>${judgeVerdict.rubric.map(row => `<tr><th>${escapeHtml(rubricLabels[row.criterion])}</th><td>${escapeHtml(row.user)}</td><td>${escapeHtml(row.ai)}</td></tr>`).join('')}</tbody>
+    </table>` : '';
 
   const html = `
 <!DOCTYPE html>
@@ -159,6 +168,8 @@ ${judgeVerdict.reportCardHeadline ? `<div class="headline">${escapeHtml(judgeVer
     <div class="score-box"><div class="score-num score-num--ai">${escapeHtml(judgeVerdict.aiScore)}</div><div class="score-lbl">AI</div></div>
   </div>
 </div>
+
+${breakdown}
 
 ${judgeVerdict.feedback ? `<div class="section"><div class="section-title">Judge's Feedback</div><div class="text-block">${escapeHtml(judgeVerdict.feedback)}</div></div>` : ''}
 
@@ -275,37 +286,6 @@ const AI_FALLBACK_INFO = {
   Priya: { icon: '📊', roleTitle: 'Analytical Evaluator', speakLabel: '🎙️ ANALYZING'   },
   Karan: { icon: '🤝', roleTitle: 'Diplomatic Mediator',  speakLabel: '🎙️ MEDIATING'   },
 };
-
-/* ── Streaming text component ── */
-function StreamText({ text }) {
-  const [visible, setVisible] = useState('');
-  const prevTextRef = useRef('');
-
-  useEffect(() => {
-    // If the new text starts with what we've already revealed, continue from there
-    // This prevents the "jump" when ai_turn_complete replaces streaming text with fullText
-    const startFrom = text.startsWith(prevTextRef.current) ? prevTextRef.current.length : 0;
-    if (startFrom >= text.length) {
-      setVisible(text);
-      prevTextRef.current = text;
-      return;
-    }
-
-    let i = startFrom;
-    if (startFrom > 0) setVisible(text.slice(0, startFrom));
-
-    const iv = setInterval(() => {
-      i++;
-      const next = text.slice(0, i);
-      setVisible(next);
-      prevTextRef.current = next;
-      if (i >= text.length) clearInterval(iv);
-    }, 18);
-    return () => clearInterval(iv);
-  }, [text]);
-
-  return <>{visible}</>;
-}
 
 /* ─────────────────────────────────────────
   MAIN PAGE
@@ -794,6 +774,17 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
           if (mounted) {
             const data = r.data?.debate ?? r.data;
             setDebateInfo(data);
+            if (Array.isArray(data?.arguments) && data.arguments.length && data.format !== 'group_discussion') {
+              const saved = data.arguments.map((arg, index) => ({
+                id: arg._id || 'saved-' + index, speaker: arg.speaker, text: arg.content,
+                speakerName: arg.speakerName, speakerUserId: arg.speakerUserId,
+                scores: Number.isFinite(arg.scores?.overall) ? arg.scores : null,
+              }));
+              setMessages(prev => prev.length ? prev : saved);
+              setRound(prev => Math.max(prev, (data.totalRounds || 0) + 1));
+              const latest = [...saved].reverse().find(m => m.speaker === 'user');
+              if (latest) setCurrentScores(prev => Object.keys(prev).length ? prev : latest.scores || { unavailable: true });
+            }
             if (data?.language) {
               setDebateLanguage(data.language);
             }
@@ -1006,12 +997,12 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
   useEffect(() => {
     if (phase !== 'ended') return;
     if (judgeVerdict) return; // Let user inspect their individual report card manually
-    if (endResult?.endedByHost && !endRequestedRef.current) {
+    if (debateInfo?.format === 'group_discussion' && endResult?.endedByHost && !endRequestedRef.current) {
       toast.info('Host ended the discussion. Redirecting to dashboard…');
       const fastT = setTimeout(() => navigate('/dashboard'), 3000);
       return () => clearTimeout(fastT);
     }
-  }, [phase, navigate, endResult, toast, judgeVerdict]);
+  }, [phase, navigate, endResult, toast, judgeVerdict, debateInfo?.format]);
 
   /* ── Keyboard shortcut: Escape to end debate (host only in GD) ── */
   useEffect(() => {
@@ -1123,14 +1114,14 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
   const handleMicToggle = useCallback((e) => {
     if (e) e.preventDefault();
     
-    if (phase === 'user_turn') {
+    if (phase === 'user_turn' && connected) {
       startRecording();
       setPhase('recording');
     } else if (phase === 'recording') {
       stopRecording();
       setPhase('processing');
     }
-  }, [phase, startRecording, stopRecording]);
+  }, [phase, connected, startRecording, stopRecording]);
 
   /* ── Derived ── */
   const timerOffset   = RING_C - (timer / timerMax) * RING_C;
@@ -1736,8 +1727,6 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                       </span>
                     ) : isGDRoom ? (
                       renderGDCandidateMessages(msg)
-                    ) : !msg.isStreaming ? (
-                      <StreamText text={msg.text} />
                     ) : (
                       msg.text
                     )}
@@ -1783,7 +1772,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                   isProcessing || isStreamingAI ? 'mic-btn--processing' : '',
                 ].join(' ')}
                 onClick={handleMicToggle}
-                disabled={isProcessing || isStreamingAI || isEvaluating || isEnded}
+                disabled={(!connected && !isRecording) || isProcessing || isStreamingAI || isEvaluating || isEnded}
                 aria-label={isRecording ? 'Tap to Submit' : 'Tap to Speak'}
               >
                 {isProcessing ? (
@@ -1816,9 +1805,9 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
               onSubmit={(e) => {
                 e.preventDefault();
                 const trimmed = textInput.trim();
-                if (!trimmed || phase !== 'user_turn' || isEvaluating) return;
+                if (!connected || !trimmed || phase !== 'user_turn' || isEvaluating) return;
                 // Rely on transcript_final from socket to avoid double-messages
-                sendText(trimmed);
+                if (sendText(trimmed) === false) return;
                 setTextInput('');
                 setPhase('processing');
               }}
@@ -1834,7 +1823,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
               <button
                 className="text-input-send"
                 type="submit"
-                disabled={!textInput.trim() || phase !== 'user_turn' || isEvaluating || isEnded}
+                disabled={!connected || !textInput.trim() || phase !== 'user_turn' || isEvaluating || isEnded}
               >
                 Send ➤
               </button>
@@ -2050,7 +2039,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
           <div className="judge-card">
             <div className="judge-header">📊 Debate Report Card</div>
 
-            {judgeVerdict.reportCardHeadline && (
+            {!judgeVerdict.rubric?.length && judgeVerdict.reportCardHeadline && (
               <div className="judge-headline">
                 {judgeVerdict.reportCardHeadline}
               </div>
@@ -2076,6 +2065,21 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 <span className="judge-score-label">AI Panel</span>
               </div>
             </div>
+
+            {judgeVerdict.rubric?.length === 4 && (
+              <table className="judge-rubric">
+                <caption>How each side scored · 25 points per category</caption>
+                <thead><tr><th scope="col">Category</th><th scope="col">You</th><th scope="col">AI</th></tr></thead>
+                <tbody>
+                  {judgeVerdict.rubric.map(row => (
+                    <tr key={row.criterion}>
+                      <th scope="row">{rubricLabels[row.criterion]}</th>
+                      <td>{row.user}</td><td>{row.ai}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
 
             {judgeVerdict.participantVerdicts && Object.keys(judgeVerdict.participantVerdicts).length > 1 && (
               <div style={{
@@ -2116,7 +2120,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
 
             <p>AI practice feedback only. This score does not predict a hiring decision.</p>
 
-            {judgeVerdict.feedback && (
+            {!judgeVerdict.rubric?.length && judgeVerdict.feedback && (
               <div className="judge-feedback">
                 <div className="judge-feedback-title">Judge's Feedback</div>
                 <div className="judge-feedback-text">{judgeVerdict.feedback}</div>
@@ -2129,7 +2133,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 <div className="judge-strengths-text">{judgeVerdict.userStrengths}</div>
               </div>
             )}
-            {judgeVerdict.userWeaknesses && (
+            {!judgeVerdict.rubric?.length && judgeVerdict.userWeaknesses && (
               <div className="judge-weaknesses">
                 <div className="judge-weaknesses-title">⚠️ Main Weakness</div>
                 <div className="judge-weaknesses-text">{judgeVerdict.userWeaknesses}</div>
@@ -2145,7 +2149,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 </ul>
               </div>
             )}
-            {judgeVerdict.improvementSummary && (
+            {!judgeVerdict.rubric?.length && judgeVerdict.improvementSummary && (
               <div className="judge-summary">
                 <div className="judge-summary-title">🎯 Next Debate Focus</div>
                 <div className="judge-summary-text">{judgeVerdict.improvementSummary}</div>

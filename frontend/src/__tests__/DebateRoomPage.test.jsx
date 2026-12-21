@@ -10,6 +10,7 @@ const mockEndDebate = vi.fn(() => true);
 const mockSetLanguage = vi.fn();
 const mockStopAISpeaking = vi.fn();
 const mockStartRecording = vi.fn();
+let mockConnected = true;
 let mockHookIsAISpeaking = false;
 const mockToast = {
   info: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('../hooks/useDebateSocket', () => ({
   useDebateSocket: (_debateId, opts = {}) => {
     latestOnEvent = opts.onEvent;
     return {
-      connected: true,
+      connected: mockConnected,
       startRecording: mockStartRecording,
       stopRecording: vi.fn(),
       endDebate: mockEndDebate,
@@ -76,6 +77,7 @@ function renderDebateRoom() {
 describe('DebateRoomPage topbar controls and end-debate score display', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockConnected = true;
     mockHookIsAISpeaking = false;
     latestOnEvent = null;
     Element.prototype.scrollIntoView = vi.fn();
@@ -95,6 +97,28 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('preserves a draft and blocks recording while the room is disconnected', async () => {
+    mockConnected = false;
+    renderDebateRoom();
+    const input = await screen.findByPlaceholderText(/type your argument/i);
+    fireEvent.change(input, { target: { value: 'Keep this draft' } });
+    expect(input).toHaveValue('Keep this draft');
+    expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Tap to Speak' })).toBeDisabled();
+  });
+
+  it('reloads persisted exchanges into the active room', async () => {
+    mockApiGet.mockResolvedValue({ data: { debate: {
+      format: 'freeform', totalRounds: 1, status: 'active', arguments: [
+        { speaker: 'user', content: 'A saved proposal', scores: { overall: 70 } },
+        { speaker: 'ai', content: 'A saved response' },
+      ],
+    } } });
+    renderDebateRoom();
+    expect(await screen.findByText('A saved proposal')).toBeInTheDocument();
+    expect(screen.getByText('A saved response')).toBeInTheDocument();
   });
 
   it('renders both language selector and End Debate button visibly in the topbar', async () => {
@@ -129,11 +153,16 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
         userScore: 82,
         aiScore: 68,
         feedback: 'Strong rebuttal and clear evidence.',
+        rubric: ['reasoning', 'support', 'engagement', 'clarity'].map((criterion, i) => ({
+          criterion, user: i === 0 ? 22 : 20, ai: 17,
+        })),
       });
     });
 
     expect(screen.getByText(/Debate Report Card/i)).toBeInTheDocument();
     expect(screen.getByText('82')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: /How each side scored/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'Reasoning 22 17' })).toBeInTheDocument();
     expect(screen.getByText('68')).toBeInTheDocument();
   });
 

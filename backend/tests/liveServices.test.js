@@ -121,3 +121,27 @@ test('a second 429 during recovery waits again without emitting a duplicate repl
     expect(generate).toHaveBeenCalledTimes(3);
   } finally { jest.useRealTimers(); }
 });
+
+test('recent provider headroom reduces pacing and a 429 restores the conservative interval', async () => {
+  const Groq = require('../providers/groq.provider');
+  const provider = new Groq();
+  provider.keys = ['test'];
+  const headers = { 'x-ratelimit-remaining-tokens': '15000', 'x-ratelimit-remaining-requests': '80' };
+  const request = jest.spyOn(axios, 'post').mockResolvedValue({ headers, data: { choices: [{ message: { content: 'ok' } }] } });
+  jest.useFakeTimers();
+  try {
+    await provider.generate({}, 'first');
+    const start = Date.now();
+    provider.nextSlot = start;
+    await provider.generate({}, 'second');
+    expect(provider.nextSlot - start).toBe(3000);
+    request.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '1' } }, message: 'quota' });
+    const limited = provider.generate({}, 'third');
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(await limited).toBeNull();
+    const retry = provider.generate({}, 'fourth');
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(await retry).toBe('ok');
+    expect(provider.nextSlot - Date.now()).toBe(4000);
+  } finally { jest.useRealTimers(); }
+});

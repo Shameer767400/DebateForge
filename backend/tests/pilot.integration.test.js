@@ -50,7 +50,7 @@ async function join(cookie, debateId) {
   return client;
 }
 
-test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 'invalid-outage', 'retry'])('student pilot from registration through saved history: %s', async mode => {
+test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 'invalid-outage', 'retry', 'transient'])('student pilot from registration through saved history: %s', async mode => {
   const unavailable = mode.endsWith('outage');
   const group = mode === 'group_discussion';
   const cookie = await register('pilotstudent');
@@ -79,7 +79,7 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 
     if (endpoint === 'https://api.groq.com/openai/v1/audio/transcriptions') audioCalls++;
     if (endpoint.endsWith('/transcription/transcribe') || endpoint.endsWith('/audio/transcriptions')) return { data: { text: 'A bus carries more people.', language: 'en' } };
     if (endpoint.endsWith('/scorer/score')) {
-      if (mode === 'outage' || (mode === 'recover' && scored++ < 2)) throw new Error('scorer down');
+      if (mode === 'outage' || (mode === 'recover' && scored++ < 2) || (mode === 'transient' && scored++ < 1)) throw new Error('scorer down');
       return { data: { logic: 80, evidence: 70, clarity: 75, overall: 75 } };
     }
     return { data: { detected: false } };
@@ -92,11 +92,22 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 
       if (mode === 'retry' && attempts === 1) { yield '{'; return; }
       if (mode === 'invalid-outage') { yield JSON.stringify({ ...report, winner: 'ai' }); return; }
     }
-    if (session.judging) { judgePrompt = prompt; yield JSON.stringify(report); }
+    if (session.judging) {
+      judgePrompt = prompt;
+      if (group) yield JSON.stringify(report);
+      else {
+        const student = JSON.parse(prompt.split('\n')[1]).transcript[0][0];
+        const marks = n => ({ reasoning: n, support: n, engagement: n, clarity: n,
+          strength: 'Relevant examples', improvement: 'Compare the costs per trip.' });
+        yield JSON.stringify({ A: marks(student === 'A' ? 19 : 17), B: marks(student === 'B' ? 19 : 17) });
+      }
+    }
     else if (prompt === 'Empty reply test') yield '   ';
     else yield 'What about the cost of empty buses?';
   });
   const client = await join(cookie, debateId);
+  const updates = [];
+  client.on('scores_update', score => updates.push(score.overall));
   const peer = group && await join(guestCookie, debateId);
   if (mode === 'freeform') {
     const rejected = receive(client, 'ai_turn_complete');
@@ -126,6 +137,11 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 
   if (['retry', 'invalid-outage'].includes(mode)) expect(attempts).toBe(2);
   const { body: { debate } } = await request(app).get(url).set('Cookie', cookie).expect(200);
   expect(debate.arguments).toHaveLength(12);
+  if (!group) expect(updates).toHaveLength(6);
+  if (mode === 'transient') {
+    expect(scored).toBe(7);
+    expect(updates).toEqual(Array(6).fill(75));
+  }
   if (mode === 'recover') {
     expect(scored).toBe(8);
     expect(debate.arguments.filter(a => a.speaker === 'user').every(a => a.scores.overall === 75)).toBe(true);
@@ -134,6 +150,7 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 
   const history = await request(app).get('/api/debates/history').set('Cookie', cookie).expect(200);
   expect(history.body.debates[0].userFinalScore).toBe(unavailable ? null : 76);
   const updated = await User.findById(host.id);
+  if (mode === 'recover') expect(updated.totalScoredTurns).toBe(6);
   if (unavailable) {
     expect(judgePrompt).toBeUndefined();
     expect(verdict.winner).toBeNull();
@@ -143,6 +160,11 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 
     expect(judgePrompt).toContain('Passenger capacity argument 6');
     expect(verdict.userScore).toBe(76);
     expect(updated.wins).toBe(1);
+    if (!group) {
+      expect(debate.judgeScore.rubric).toHaveLength(4);
+      expect(debate.judgeScore.rubric).toEqual(verdict.rubric);
+      expect(verdict.rubric.reduce((sum, row) => sum + row.user, 0)).toBe(verdict.userScore);
+    }
     if (group) expect(debate.participants[1].judgeScoreSnapshot.userScore).toBe(71);
   }
   const replay = receive(client, event);
@@ -181,4 +203,59 @@ test('lobby readiness shares one score probe and uses no debate', async () => {
   await Promise.all([probe().expect(200, { ready: true }), probe().expect(200, { ready: true })]);
   expect(post).toHaveBeenCalledTimes(1);
   expect((await request(app).get('/api/debates/history').set('Cookie', cookie)).body.debates).toHaveLength(0);
+});
+
+test('five independent accounts retain their own turns, recovered scores and verdicts through simultaneous rounds', async () => {
+  const ids = [1, 2, 3, 4, 5];
+  jest.spyOn(axios, 'get').mockResolvedValue({ data: {} });
+  const retried = new Set();
+  jest.spyOn(axios, 'post').mockImplementation(async (url, body) => {
+    if (!url.endsWith('/scorer/score')) return { data: { detected: false } };
+    if (body.turn_number === 3 && !retried.has(body.topic)) {
+      retried.add(body.topic);
+      throw new Error('temporary scorer outage');
+    }
+    return { data: { logic: 60, evidence: 70, clarity: 80, overall: 70 } };
+  });
+  jest.spyOn(ai, 'streamResponse').mockImplementation(async function* (session, prompt) {
+    if (!session.judging) { yield 'Reply to ' + prompt; return; }
+    const { topic, transcript } = JSON.parse(prompt.split('\n')[1]);
+    const n = Number(topic.slice(-1));
+    const mark = score => ({ reasoning: score, support: score, engagement: score, clarity: score,
+      strength: 'Specific claim', improvement: 'Give another example' });
+    const student = transcript[0][0];
+    yield JSON.stringify({ [student]: mark(10 + n), [student === 'A' ? 'B' : 'A']: mark(13) });
+  });
+  const rooms = await Promise.all(ids.map(async id => {
+    const cookie = await register('parallel' + id);
+    const { body: { debateId } } = await request(app).post('/api/debates/start').set('Cookie', cookie)
+      .send({ customTopic: 'Fund school project ' + id, side: 'for', difficulty: 'beginner', format: 'freeform' }).expect(201);
+    const client = await join(cookie, debateId);
+    const scores = [];
+    client.on('scores_update', data => scores.push(data.overall));
+    return { id, cookie, debateId, client, scores };
+  }));
+  for (let turn = 1; turn <= 6; turn++) {
+    await Promise.all(rooms.map(async room => {
+      const { client, id, debateId } = room;
+      const reply = receive(client, 'ai_turn_complete');
+      const verdict = turn === 6 && receive(client, 'judge_verdict');
+      const text = 'Project ' + id + ' proposal ' + turn;
+      client.emit('transcript_direct', { debateId, text });
+      expect(await reply).toMatchObject({ fullText: 'Reply to ' + text, round: turn + 1 });
+      if (verdict) expect(await verdict).toMatchObject({
+        userScore: 4 * (10 + id), winner: id === 3 ? 'draw' : id > 3 ? 'user' : 'ai',
+      });
+    }));
+  }
+  expect(retried.size).toBe(5);
+  await Promise.all(rooms.map(async ({ cookie, debateId, id, scores }) => {
+    expect(scores).toEqual(Array(6).fill(70));
+    const { body: { debates } } = await request(app).get('/api/debates/history').set('Cookie', cookie).expect(200);
+    expect(debates).toHaveLength(1);
+    expect(debates[0]).toMatchObject({ _id: debateId, totalRounds: 6, userFinalScore: 4 * (10 + id) });
+    const { body: { debate } } = await request(app).get('/api/debates/' + debateId).set('Cookie', cookie).expect(200);
+    expect(debate.arguments).toHaveLength(12);
+    expect(debate.arguments.every(a => a.content.includes('Project ' + id + ' proposal'))).toBe(true);
+  }));
 });
