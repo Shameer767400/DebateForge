@@ -1,12 +1,12 @@
 # Core API
-fastapi==0.165.2
-uvicorn==0.55.0
-starlette==1.10.0
+fastapi==0.168.3
+uvicorn==0.58.0
+starlette==1.11.0
 pydantic==2.14.4
 pydantic_core==2.50.5
 
 # NLP — lightweight (no PyTorch/torch dependency)
-spacy==3.8.18
+spacy==3.8.21
 nltk==3.10.4
 numpy==2.4.6
 scikit-learn==1.9.1      # TF-IDF embeddings (replaces sentence-transformers)
@@ -18,11 +18,11 @@ google-generativeai==0.8.6
 
 # HTTP
 requests==2.34.2
-httpx==0.28.1
+httpx==0.29.0
 
 # Utilities
 python-dotenv==1.2.4
-python-multipart==0.0.34
+python-multipart==0.0.37
 
 # Voice Transcription (CORE REQUIREMENT)
 # API-based (Gemini API with OpenAI Whisper API fallback) is used in production.
