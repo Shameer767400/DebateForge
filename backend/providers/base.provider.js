@@ -27,6 +27,7 @@ class BaseProvider {
     /** @type {Map<number, number>} Tracks rate-limited key indices → timestamp */
     this._rateLimitedKeys = new Map();
     this._nextKey = 0;
+    this._retryAfter = new Map();
 
     /** @type {number} Cooldown before retrying a failed key (ms) */
     this.RATE_LIMIT_COOLDOWN_MS = 60_000;
@@ -108,7 +109,8 @@ class BaseProvider {
     for (let offset = 0; offset < keys.length; offset++) {
       const i = (this._nextKey + offset) % keys.length;
       const failedAt = this._rateLimitedKeys.get(i);
-      if (!failedAt || (now - failedAt) > this.RATE_LIMIT_COOLDOWN_MS) {
+      if (now >= (this._retryAfter.get(i) ?? (failedAt == null ? 0 : failedAt + this.RATE_LIMIT_COOLDOWN_MS))) {
+        this._retryAfter.delete(i);
         this._rateLimitedKeys.delete(i);
         this._nextKey = (i + 1) % keys.length;
         return i;
@@ -121,8 +123,22 @@ class BaseProvider {
    * Mark a key as rate-limited.
    * @param {number} keyIndex
    */
-  _markKeyLimited(keyIndex) {
-    this._rateLimitedKeys.set(keyIndex, Date.now());
+  _markKeyLimited(keyIndex, response) {
+    const now = Date.now();
+    this._rateLimitedKeys.set(keyIndex, now);
+    if (response?.status !== 429) {
+      this._retryAfter.delete(keyIndex);
+      return;
+    }
+    const header = response.headers?.['retry-after'];
+    const ms = Number.isFinite(Number(header)) ? Number(header) * 1000 : Date.parse(header) - now;
+    this._retryAfter.set(keyIndex, now + (ms > 0 ? ms : this.RATE_LIMIT_COOLDOWN_MS));
+  }
+
+  rateLimitDelay() {
+    const now = Date.now();
+    const times = [...this._retryAfter.values()].filter(t => t > now);
+    return times.length ? Math.min(...times) - now : 0;
   }
 }
 

@@ -76,7 +76,7 @@ class OpenAIProvider extends BaseProvider {
         console.warn(`[OPENAI] ${keyLabel} failed (${status || 'timeout'}): ${(e.response?.data?.error?.message || e.message).slice(0, 120)}`); // eslint-disable-line no-console
 
         if (status === 429 || status === 401 || status === 403) {
-          this._markKeyLimited(keyIndex);
+          this._markKeyLimited(keyIndex, e.response);
           continue;
         }
         break;

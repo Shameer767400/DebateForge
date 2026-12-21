@@ -60,3 +60,23 @@ test('local single debate judges have bounded structured output with full contex
   expect(body.messages.at(-1).content).toContain(session.judgeContext);
   expect(body.options.num_predict).toBeLessThan(500);
 });
+
+test('rate-limited provider waits for Retry-After and retries only once', async () => {
+  const { getProvider } = require('../providers');
+  const { streamResponse } = require('../services/aiOrchestrator.service');
+  const groq = getProvider('groq');
+  jest.spyOn(groq, 'isAvailable').mockReturnValue(true);
+  jest.spyOn(getProvider('openai'), 'isAvailable').mockReturnValue(false);
+  jest.spyOn(getProvider('ollama'), 'isAvailable').mockReturnValue(false);
+  const generate = jest.spyOn(groq, 'generate').mockResolvedValueOnce(null).mockResolvedValueOnce('Recovered');
+  jest.spyOn(groq, 'rateLimitDelay').mockReturnValue(1000);
+  jest.useFakeTimers();
+  try {
+    const response = streamResponse({}, 'A bus lane').next();
+    await jest.advanceTimersByTimeAsync(999);
+    expect(generate).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1800);
+    expect((await response).value).toBe('Recovered');
+    expect(generate).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); }
+});

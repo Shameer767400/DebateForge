@@ -97,7 +97,7 @@ class SarvamProvider extends BaseProvider {
           break;
         }
         if (status === 429 || status === 401 || status === 403) {
-          this._markKeyLimited(keyIndex);
+          this._markKeyLimited(keyIndex, e.response);
           continue;
         }
         break;

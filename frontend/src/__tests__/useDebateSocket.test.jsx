@@ -117,6 +117,18 @@ describe('useDebateSocket TTS queue & hang recovery', () => {
     expect(result.current.isAISpeaking).toBe(false);
   });
 
+  it('lets the last reply finish when the judge arrives', () => {
+    const { result } = renderHook(() => useDebateSocket('last', { preferredLang: 'en' }));
+    act(() => {
+      handlers.ai_thinking({});
+      handlers.ai_turn_complete({ fullText: 'A final rebuttal.', judging: true });
+    });
+    const before = mockSynth.cancel.mock.calls.length;
+    act(() => handlers.judge_verdict({ winner: 'ai' }));
+    expect(mockSynth.cancel.mock.calls.length).toBe(before);
+    expect(result.current.isAISpeaking).toBe(true);
+  });
+
   it('recovers from utterance.onerror and hangs where Chrome never fires onend', () => {
     const onEvent = vi.fn();
     const { result } = renderHook(() => useDebateSocket('debate-2', { preferredLang: 'en', onEvent }));

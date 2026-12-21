@@ -50,7 +50,7 @@ async function join(cookie, debateId) {
   return client;
 }
 
-test.each(['freeform', 'group_discussion', 'outage', 'judge-outage'])('student pilot from registration through saved history: %s', async mode => {
+test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover'])('student pilot from registration through saved history: %s', async mode => {
   const unavailable = mode.endsWith('outage');
   const group = mode === 'group_discussion';
   const cookie = await register('pilotstudent');
@@ -70,10 +70,11 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage'])('student p
     report.participantVerdicts = { [host.id]: { ...report }, [guest.id]: { ...report, userScore: 71 } };
   }
   jest.spyOn(axios, 'get').mockResolvedValue({ data: {} });
+  let scored = 0;
   jest.spyOn(axios, 'post').mockImplementation(async endpoint => {
     if (endpoint.endsWith('/transcription/transcribe')) return { data: { text: 'A bus carries more people.', language: 'en' } };
     if (endpoint.endsWith('/scorer/score')) {
-      if (mode === 'outage') throw new Error('scorer down');
+      if (mode === 'outage' || (mode === 'recover' && scored++ < 2)) throw new Error('scorer down');
       return { data: { logic: 80, evidence: 70, clarity: 75, overall: 75 } };
     }
     return { data: { detected: false } };
@@ -113,6 +114,10 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage'])('student p
   const verdict = await result;
   const { body: { debate } } = await request(app).get(url).set('Cookie', cookie).expect(200);
   expect(debate.arguments).toHaveLength(12);
+  if (mode === 'recover') {
+    expect(scored).toBe(8);
+    expect(debate.arguments.filter(a => a.speaker === 'user').every(a => a.scores.overall === 75)).toBe(true);
+  }
   expect(debate.arguments[0].content).toBe('A bus carries more people.');
   const history = await request(app).get('/api/debates/history').set('Cookie', cookie).expect(200);
   expect(history.body.debates[0].userFinalScore).toBe(unavailable ? null : 76);

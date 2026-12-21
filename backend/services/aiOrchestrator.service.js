@@ -54,6 +54,9 @@ function getProviderChain(langCode) {
 async function* streamResponse(session, userArgument) {
   const lang = session.currentLanguage || 'en';
   const chain = getProviderChain(lang);
+  const started = Date.now();
+  let emitted = false;
+  let lastError;
 
   for (const providerKey of chain) {
     const provider = getProvider(providerKey);
@@ -67,7 +70,10 @@ async function* streamResponse(session, userArgument) {
     try {
       // For Ollama, use streaming; for cloud providers, use generate
       if (providerKey === 'ollama') {
-        yield* provider.stream(session, userArgument);
+        for await (const chunk of provider.stream(session, userArgument)) {
+          emitted = true;
+          yield chunk;
+        }
         return;
       }
 
@@ -81,14 +87,29 @@ async function* streamResponse(session, userArgument) {
     } catch (e) {
       console.error(`[ORCHESTRATOR] ${provider.getName()} failed: ${e.message}`); // eslint-disable-line no-console
 
-      if (e.message === 'AI_SERVICE_OFFLINE') {
-        throw new Error('AI service is offline. Please start Ollama (`ollama serve`) and try again.');
-      }
+      if (emitted) throw e;
+      lastError = e;
       // Continue to next provider
     }
   }
 
-  throw new Error('All AI services failed. Please check your API keys and try again.');
+  // One bounded retry only for a real 429. Never replay an already streaming answer.
+  const limited = chain.map(getProvider).map(provider => ({
+    provider, delay: provider?.rateLimitDelay?.() || 0,
+  })).filter(item => item.delay > 0).sort((a, b) => a.delay - b.delay)[0];
+  if (limited) {
+    const delay = limited.delay + 100 + Math.floor(Math.random() * 1500);
+    if (Date.now() - started + delay < 95000) {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      const response = await limited.provider.generate(session, userArgument);
+      if (response) {
+        yield response;
+        return;
+      }
+    }
+    throw new Error('QUOTA_EXHAUSTED');
+  }
+  throw lastError || new Error('All AI services failed.');
 }
 
 /**

@@ -488,8 +488,10 @@ function initWebSocket(server) {
           aiPosition,
           difficulty:          debate.difficulty,
           persona:             debate.persona || 'balanced',
-          round:               1,
-          conversationHistory: [],
+          round:               (debate.totalRounds || 0) + 1,
+          conversationHistory: (debate.arguments || []).slice(-12).map(arg => ({
+            role: arg.speaker === 'ai' ? 'assistant' : 'user', content: arg.content,
+          })),
           userFallacyProfile:  fallacyProfile,
           targetImprovements,
           grammarMistakes,
@@ -1226,7 +1228,7 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
     if (isQuota) {
       userMessage = 'AI rate limit reached. Please wait 1–2 minutes and try again.';
     } else if (isOffline) {
-      userMessage = 'AI service is currently offline. Please ensure Ollama is running and try again.';
+      userMessage = 'AI replies are temporarily unavailable. Your completed rounds are saved. Please retry this turn.';
     }
     socket.emit('error', { message: userMessage });
   }
@@ -1255,7 +1257,22 @@ async function runJudgeScoring(socket, session, debateId, isForfeit = false, tzO
       if (socket._io && !socket.rooms?.has(debateId)) socket.emit('debate_ended', unrankedResult());
     }
     const userArgs = debate.arguments.filter(a => a.speaker === 'user');
-    if (!userArgs.length || !userArgs.every(a => validTurn(a.scores))) return await finishUnranked();
+    if (!userArgs.length) return await finishUnranked();
+    // Retry only missing assessments, using the original saved text and preceding context.
+    // Never substitute a score or change an already completed debate.
+    const recovered = {};
+    for (const [index, arg] of debate.arguments.entries()) {
+      if (arg.speaker !== 'user' || validTurn(arg.scores)) continue;
+      const scores = await scoringService.scoreArgument({
+        argument: arg.content, topic: debate.topicSnapshot,
+        context: debate.arguments.slice(Math.max(0, index - 4), index).map(a => a.content),
+        turnNumber: arg.turnNumber,
+      });
+      if (!validTurn(scores)) return await finishUnranked();
+      const { logic, clarity, evidence, overall } = scores;
+      arg.scores = { logic, clarity, evidence, overall };
+      recovered[`arguments.${index}.scores`] = { logic, clarity, evidence, overall };
+    }
     const userFallacies = userArgs
       .filter(a => a.fallacy && a.fallacy.detected && a.fallacy.type)
       .map(a => a.fallacy.type.replace(/_/g, ' '));
@@ -1359,7 +1376,7 @@ Use "user", "ai" or "draw" for winner. Never copy example values.`;
     const hostVerdict = isMultiplayerGD ? participantVerdicts[session.userId] : sanitizeJudgeResponse(raw);
     const claimed = await Debate.findOneAndUpdate(
       { _id: debateId, userId: session.userId, endedAt: null, status: { $ne: 'completed' } },
-      { judgeScore: hostVerdict, participants: debate.participants, currentPhase: 'judging', status: 'completed' }
+      { ...recovered, judgeScore: hostVerdict, participants: debate.participants, currentPhase: 'judging', status: 'completed' }
     );
     if (!claimed) return;
     for (const [id, verdict] of Object.entries(participantVerdicts)) {

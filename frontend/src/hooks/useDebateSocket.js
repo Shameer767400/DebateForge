@@ -505,7 +505,7 @@ export function useDebateSocket(debateId, { onEvent, selectedVoiceURI, preferred
         if (event === 'debate_ended' || event === 'judge_verdict') {
           isRecordingRef.current = false;
           shouldKeepRecognizingRef.current = false;
-          stopAllTTS();
+          if (event === 'debate_ended') stopAllTTS();
           if (recognitionRef.current) {
             try { recognitionRef.current.abort(); } catch { /* ignore */ }
             recognitionRef.current = null;

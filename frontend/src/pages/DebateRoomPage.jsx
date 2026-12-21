@@ -1900,7 +1900,7 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
           {/* Score rings */}
           <div className="scores-section">
             <div className="panel-section-title">Practice scores</div>
-            {currentScores.unavailable && <p role="status">Scoring unavailable. This session is unranked.</p>}
+            {currentScores.unavailable && <p role="status">Scoring unavailable. We’ll retry before judging. Incomplete results stay unranked.</p>}
             {[
               { key: 'logic',    label: 'Logic',    color: 'var(--accent-user)',  cls: 'score-pill--logic' },
               { key: 'evidence', label: 'Evidence', color: 'var(--accent-blue)',  cls: 'score-pill--evidence' },
