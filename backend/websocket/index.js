@@ -901,7 +901,7 @@ async function processTurn(socket, session, debateId, transcriptFallback = '') {
     if (audioBuffer.length > 1000) {
       try {
         const result = await transcribeAudio(audioBuffer, session.topic, session.mimeType);
-        transcript   = result.text;
+        transcript = typeof result.text === 'string' ? result.text.trim() : '';
         detectedLanguage = result.language || detectedLanguage;
         // Second-pass text script check for non-English characters
         if (transcript) {
@@ -920,6 +920,11 @@ async function processTurn(socket, session, debateId, transcriptFallback = '') {
       transcript = transcriptFallback;
       detectedLanguage = detectLanguageFromText(transcriptFallback) || detectedLanguage;
 
+    }
+
+    if (!transcript.trim() && audioBuffer.length > 1000) {
+      transcript = await require('../providers').getProvider('groq').transcribe(audioBuffer, session.mimeType);
+      if (transcript) detectedLanguage = detectLanguageFromText(transcript) || detectedLanguage;
     }
 
     if (!transcript.trim()) {
@@ -1339,29 +1344,33 @@ Respond ONLY in this JSON format:
 Use integer scores from 0 to 100. Higher score wins, equal scores draw, forfeits lose.
 Use "user", "ai" or "draw" for winner. Never copy example values.`;
 
-    let judgeText = '';
-    try {
-      for await (const chunk of aiOrchestrator.streamResponse(
-        { ...session, judging: true, singleJudge: !isMultiplayerGD, judgeContext, round: 1, conversationHistory: [] },
-        judgePrompt
-      )) {
-        judgeText += chunk;
-      }
-    } catch (llmErr) {
-      secLogger.warn('[WS] Judge unavailable:', llmErr.message);
-      return await finishUnranked();
-    }
-
+    const started = Date.now();
     let raw;
-    try {
-      raw = JSON.parse(judgeText.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''));
-    } catch {
-      return await finishUnranked();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let judgeText = '';
+      try {
+        for await (const chunk of aiOrchestrator.streamResponse(
+          { ...session, judging: true, singleJudge: !isMultiplayerGD, judgeContext, round: 1, conversationHistory: [] },
+          attempt ? judgePrompt + '\nReturn one valid JSON object only. Check that the winner agrees with the scores.' : judgePrompt
+        )) judgeText += chunk;
+      } catch (llmErr) {
+        secLogger.warn('[WS] Judge unavailable:', llmErr.message);
+        return await finishUnranked();
+      }
+      try {
+        raw = JSON.parse(judgeText.trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/gi, ''));
+      } catch {
+        raw = null;
+      }
+      const valid = isMultiplayerGD
+        ? participantIds.includes(session.userId) && participantIds.every(id => validVerdict(raw?.participantVerdicts?.[id], isForfeit))
+        : validVerdict(raw, isForfeit);
+      if (valid) break;
+      secLogger.warn('[WS] Invalid judge output on attempt ' + (attempt + 1));
+      if (attempt || Date.now() - started > 15000) return await finishUnranked();
     }
     const participantVerdicts = {};
     if (isMultiplayerGD) {
-      if (!participantIds.every(id => validVerdict(raw?.participantVerdicts?.[id], isForfeit))
-          || !participantIds.includes(session.userId)) return await finishUnranked();
       for (const p of humanParticipants) {
         const id = p.userId.toString();
         const verdict = sanitizeJudgeResponse(raw.participantVerdicts[id]);
@@ -1370,8 +1379,6 @@ Use "user", "ai" or "draw" for winner. Never copy example values.`;
         p.feedback = verdict.feedback;
         p.judgeScoreSnapshot = verdict;
       }
-    } else if (!validVerdict(raw, isForfeit)) {
-      return await finishUnranked();
     }
     const hostVerdict = isMultiplayerGD ? participantVerdicts[session.userId] : sanitizeJudgeResponse(raw);
     const claimed = await Debate.findOneAndUpdate(

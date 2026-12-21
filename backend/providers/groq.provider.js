@@ -53,7 +53,7 @@ class GroqProvider extends BaseProvider {
             model: this.model,
             messages,
             max_tokens: session.judging ? 2400 : 500,
-            temperature: 0.7,
+            temperature: session.judging ? 0.2 : 0.7,
           }, {
             headers: {
               'Authorization': `Bearer ${this.keys[keyIndex]}`,
@@ -84,6 +84,26 @@ class GroqProvider extends BaseProvider {
     }
 
     return null;
+  }
+
+  async transcribe(buffer, mimeType) {
+    const mime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const ext = new Map([['audio/webm', 'webm'], ['audio/mp4', 'mp4'], ['audio/ogg', 'ogg'],
+      ['audio/wav', 'wav'], ['audio/mpeg', 'mp3'], ['audio/m4a', 'm4a']]).get(mime);
+    if (!ext || !this.isAvailable()) return '';
+    const FormData = require('form-data');
+    const form = new FormData();
+    form.append('model', 'whisper-large-v3-turbo');
+    form.append('file', buffer, { filename: 'speech.' + ext, contentType: mime });
+    try {
+      const { data } = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', form, {
+        headers: { ...form.getHeaders(), Authorization: 'Bearer ' + this.keys[0] },
+        timeout: 15000, maxRedirects: 0,
+      });
+      return typeof data?.text === 'string' ? data.text.trim().slice(0, 5000) : '';
+    } catch {
+      return '';
+    }
   }
 
   _buildMessages(session, userArgument) {

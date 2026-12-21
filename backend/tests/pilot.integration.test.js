@@ -50,7 +50,7 @@ async function join(cookie, debateId) {
   return client;
 }
 
-test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover'])('student pilot from registration through saved history: %s', async mode => {
+test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover', 'invalid-outage', 'retry'])('student pilot from registration through saved history: %s', async mode => {
   const unavailable = mode.endsWith('outage');
   const group = mode === 'group_discussion';
   const cookie = await register('pilotstudent');
@@ -71,17 +71,27 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover'])
   }
   jest.spyOn(axios, 'get').mockResolvedValue({ data: {} });
   let scored = 0;
+  const groq = require('../providers').getProvider('groq');
+  if (mode === 'retry') jest.replaceProperty(groq, 'keys', ['test-only']);
+  let audioCalls = 0;
   jest.spyOn(axios, 'post').mockImplementation(async endpoint => {
-    if (endpoint.endsWith('/transcription/transcribe')) return { data: { text: 'A bus carries more people.', language: 'en' } };
+    if (mode === 'retry' && endpoint.endsWith('/transcription/transcribe')) throw new Error('STT unavailable');
+    if (endpoint === 'https://api.groq.com/openai/v1/audio/transcriptions') audioCalls++;
+    if (endpoint.endsWith('/transcription/transcribe') || endpoint.endsWith('/audio/transcriptions')) return { data: { text: 'A bus carries more people.', language: 'en' } };
     if (endpoint.endsWith('/scorer/score')) {
       if (mode === 'outage' || (mode === 'recover' && scored++ < 2)) throw new Error('scorer down');
       return { data: { logic: 80, evidence: 70, clarity: 75, overall: 75 } };
     }
     return { data: { detected: false } };
   });
-  let judgePrompt;
+  let judgePrompt, attempts = 0;
   jest.spyOn(ai, 'streamResponse').mockImplementation(async function* (session, prompt) {
     if (session.judging && mode === 'judge-outage') throw new Error('judge offline');
+    if (session.judging) {
+      attempts++;
+      if (mode === 'retry' && attempts === 1) { yield '{'; return; }
+      if (mode === 'invalid-outage') { yield JSON.stringify({ ...report, winner: 'ai' }); return; }
+    }
     if (session.judging) { judgePrompt = prompt; yield JSON.stringify(report); }
     else if (prompt === 'Empty reply test') yield '   ';
     else yield 'What about the cost of empty buses?';
@@ -112,6 +122,8 @@ test.each(['freeform', 'group_discussion', 'outage', 'judge-outage', 'recover'])
     }
   }
   const verdict = await result;
+  expect(audioCalls).toBe(mode === 'retry' ? 1 : 0);
+  if (['retry', 'invalid-outage'].includes(mode)) expect(attempts).toBe(2);
   const { body: { debate } } = await request(app).get(url).set('Cookie', cookie).expect(200);
   expect(debate.arguments).toHaveLength(12);
   if (mode === 'recover') {
