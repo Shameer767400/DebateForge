@@ -189,8 +189,8 @@ const DebateSchema = new Schema(
         type: [{
           _id: false,
           criterion: { type: String, enum: ['reasoning', 'support', 'engagement', 'clarity'] },
-          user: { type: Number, min: 0, max: 25 },
-          ai: { type: Number, min: 0, max: 25 },
+          user: { type: Number, min: 0, max: 100 },
+          ai: { type: Number, min: 0, max: 100 },
         }],
         default: undefined,
       },

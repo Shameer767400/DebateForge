@@ -19,7 +19,6 @@ const { buildSystemPrompt } = require('../utils/llm.utils');
 
 // Constrain local single-speaker output so concurrent judges spend time on the
 // transcript rather than generating long prose or whitespace in JSON mode.
-const { schema } = require('../services/blindJudge');
 const score = { type: 'integer', minimum: 0, maximum: 100 };
 const report = {
   type: 'object',
@@ -59,7 +58,7 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
-          ...(session.judging ? { format: session.blind ? schema : session.singleJudge ? report : 'json' } : {}),
+          ...(session.judging ? { format: session.singleJudge ? report : 'json' } : {}),
           stream: false,
           options: {
             temperature: session.judging ? 0 : 0.7,
@@ -96,7 +95,7 @@ class OllamaProvider extends BaseProvider {
         {
           model: this.model,
           messages,
-          ...(session.judging ? { format: session.blind ? schema : session.singleJudge ? report : 'json' } : {}),
+          ...(session.judging ? { format: session.singleJudge ? report : 'json' } : {}),
           stream: true,
           options: {
             temperature: session.judging ? 0 : 0.7,
@@ -135,13 +134,6 @@ class OllamaProvider extends BaseProvider {
   }
 
   _buildMessages(session, userArgument) {
-    if (session.blind && session.judging) {
-      const systemPrompt = buildSystemPrompt(session);
-      return { systemPrompt, messages: [
-        { role: 'system', content: systemPrompt }, { role: 'user', content: (session.judgeContext || userArgument) +
-          '\nUse at most eight words each for strength and improvement. Return only the required fields.' },
-      ] };
-    }
     if (session.singleJudge && session.judging) {
       const systemPrompt = buildSystemPrompt(session);
       return { systemPrompt, messages: [

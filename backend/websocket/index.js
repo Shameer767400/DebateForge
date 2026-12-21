@@ -60,7 +60,7 @@ const { SCORE_THRESHOLDS, MAX_ROUNDS } = require('../config/constants');
 // Services
 const DebateFormatEngine = require('../services/formatEngine.service');
 const aiOrchestrator = require('../services/aiOrchestrator.service');
-const { blindJudge } = require('../services/blindJudge');
+const { practiceVerdict } = require('../services/blindJudge');
 const fallacyService = require('../services/fallacyDetection.service');
 const scoringService = require('../services/scoring.service');
 const translationService = require('../services/translation.service');
@@ -1176,7 +1176,10 @@ async function processTranscript(socket, session, debateId, transcript, speakerN
     // Persist the transcript before advancing the session or judging.
     const savePromise = Promise.allSettled([fallacyPromise, scorerPromise]).then(async () => {
       const speakerUserId = socket.user?.id || null;
-      await saveTurnToMongo(debateId, transcript, finalText, session.round - 1, scoresResult, fallacyResult, speakerUserId, speakerName);
+      // Score the reply with the same topic, context and turn number used for the speaker.
+      const aiScores = fmt === 'group_discussion' ? null :
+        await scoringService.scoreArgument({ ...scoreInput, argument: finalText });
+      await saveTurnToMongo(debateId, transcript, finalText, session.round - 1, scoresResult, fallacyResult, speakerUserId, speakerName, aiScores);
       if (!validTurn(scoresResult)) return;
       const targetStatsUserId = speakerUserId || session.userId;
       timeSeries.recordDebateScore(targetStatsUserId, scoresResult.overall, session.format).catch(() => {});
@@ -1272,128 +1275,133 @@ async function runJudgeScoring(socket, session, debateId, isForfeit = false, tzO
     if (!userArgs.length) return await finishUnranked();
     // Retry only missing assessments, using the original saved text and preceding context.
     // Never substitute a score or change an already completed debate.
+    const practice = session.format !== 'group_discussion' && !isForfeit;
     const recovered = {};
     const recoveredTurns = [];
     for (const [index, arg] of debate.arguments.entries()) {
-      if (arg.speaker !== 'user' || validTurn(arg.scores)) continue;
+      if ((!practice && arg.speaker !== 'user') || validTurn(arg.scores)) continue;
+      const contextEnd = arg.speaker === 'ai' ? index - 1 : index;
       const scores = await scoringService.scoreArgument({
         argument: arg.content, topic: debate.topicSnapshot,
-        context: debate.arguments.slice(Math.max(0, index - 4), index).map(a => a.content),
+        context: debate.arguments.slice(Math.max(0, contextEnd - 4), contextEnd).map(a => a.content),
         turnNumber: arg.turnNumber,
       });
       if (!validTurn(scores)) return await finishUnranked();
       const { logic, clarity, evidence, overall } = scores;
       arg.scores = { logic, clarity, evidence, overall };
-      recoveredTurns.push(arg);
+      if (arg.speaker === 'user') recoveredTurns.push(arg);
       recovered[`arguments.${index}.scores`] = { logic, clarity, evidence, overall };
     }
-    const userFallacies = userArgs
-      .filter(a => a.fallacy && a.fallacy.detected && a.fallacy.type)
-      .map(a => a.fallacy.type.replace(/_/g, ' '));
-    const uniqueFallacies = [...new Set(userFallacies)];
-
-    // Keep each speaker's signals separate. Text features cannot verify factual claims.
-    const mlScoresText = 'Practice signals per speaker (0–100, heuristic, not fact-checked): ' +
-      JSON.stringify(userArgs.map(a => ({
-        speaker: a.speakerUserId || a.speaker,
-        scores: a.scores,
-      })));
-
-    let forfeitContext = '';
-    if (isForfeit) {
-      forfeitContext = `\n\nCRITICAL CONTEXT: The user FORFEITED the debate by ending it early before all rounds were completed. Therefore, you MUST declare the "ai" as the winner and heavily penalize the user's score for quitting early.`;
-    }
-
-    const isGD = session.format === 'group_discussion';
-    const humanParticipants = (debate.participants || []).filter((p) => !p.isAI && p.userId);
-    const isMultiplayerGD = isGD && humanParticipants.length > 1;
-
-    const participantIds = humanParticipants.map(p => p.userId.toString());
-    if (isMultiplayerGD && participantIds.some(id =>
-      !userArgs.some(a => a.speakerUserId?.toString() === id))) return await finishUnranked();
-    const gdPromptContext = isGD
-      ? ' Give transcript-based practice feedback only. Never predict hiring, selection or timing.'
-        + (isMultiplayerGD ? ' Include participantVerdicts keyed by these IDs: ' + participantIds.join(', ')
-          + '. Each value must use the same result schema and evaluate only that speaker.' : '')
-      : '';
-
-    const judgeContext = `You are an impartial debate judge and practice coach.
-Review this complete debate transcript and score both sides.${forfeitContext}${gdPromptContext}
-
-TOPIC: ${session.topic}
-USER POSITION: ${session.userSide}
-AI POSITION: ${session.aiPosition}
-FORMAT: ${session.format}
-
-FULL TRANSCRIPT:
-${debate.arguments.map(a =>
-  `[${a.speakerUserId || a.speaker}]: ${a.content}`
-).join('\n\n')}
-${mlScoresText}`;
-    const judgePrompt = `${judgeContext}
-
-Provide a strict but constructive report card for the user.
-Identify their strongest points, their weakest habits, grammatical mistakes, and the exact things they must improve next time.
-The following fallacies were identified by our ML model during the debate: ${uniqueFallacies.length ? uniqueFallacies.join(', ') : 'None detected'}. You MUST incorporate these into your critique and include them in the JSON output under 'fallacies' if they appear in the transcript.
-Do not soften recurring weaknesses. If the same weakness appears multiple times, stress that they must fix it.
-
-Respond ONLY in this JSON format:
-{
-  "reportCardHeadline": "Your clearest weakness tonight was weak rebuttal targeting.",
-  "userScore": 72,
-  "aiScore": 68,
-  "winner": ${isForfeit ? '"ai"' : '"user"'},
-  "feedback": "The user demonstrated stronger evidence use...",
-  "userStrengths": "Clear structure, good use of statistics...",
-  "userWeaknesses": "Could improve rebuttal directness...",
-  "areasToImprove": ["Rebuttals need more evidence", "Avoid ad hominem attacks"],
-  "grammarMistakes": ["'their' instead of 'there'", "missing commas in compound sentences"],
-  "fallacies": []
-}
-Use integer scores from 0 to 100. Higher score wins, equal scores draw, forfeits lose.
-Use "user", "ai" or "draw" for winner. Never copy example values.`;
-
-    const blind = !isGD && !isForfeit ? blindJudge(session.topic, debate.arguments) : null;
-    const started = Date.now();
-    let raw;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let judgeText = '';
-      try {
-        for await (const chunk of aiOrchestrator.streamResponse(
-          { ...session, judging: true, singleJudge: !isMultiplayerGD, blind: !!blind, judgeContext: blind?.prompt || judgeContext, round: 1, conversationHistory: [] },
-          blind ? blind.prompt + '\nInclude grammarMistakes and fallacies as arrays only for clear examples.' + (attempt ? '\nRecheck all eight marks and both coaching fields per speaker.' : '') :
-          attempt ? judgePrompt + '\nReturn one valid JSON object only. Check that the winner agrees with the scores.' : judgePrompt
-        )) judgeText += chunk;
-      } catch (llmErr) {
-        secLogger.warn('[WS] Judge unavailable:', llmErr.message);
-        return await finishUnranked();
-      }
-      try {
-        raw = JSON.parse(judgeText.trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/gi, ''));
-      } catch {
-        raw = null;
-      }
-      if (blind) raw = blind.verdict(raw);
-      const valid = isMultiplayerGD
-        ? participantIds.includes(session.userId) && participantIds.every(id => validVerdict(raw?.participantVerdicts?.[id], isForfeit))
-        : validVerdict(raw, isForfeit);
-      if (valid) break;
-      secLogger.warn('[WS] Invalid judge output on attempt ' + (attempt + 1));
-      if (attempt || Date.now() - started > 15000) return await finishUnranked();
-    }
     const participantVerdicts = {};
-    if (isMultiplayerGD) {
-      for (const p of humanParticipants) {
-        const id = p.userId.toString();
-        const verdict = sanitizeJudgeResponse(raw.participantVerdicts[id]);
-        participantVerdicts[id] = verdict;
-        p.score = verdict.userScore;
-        p.feedback = verdict.feedback;
-        p.judgeScoreSnapshot = verdict;
+    let hostVerdict;
+    if (practice) {
+      const result = practiceVerdict(debate.arguments);
+      if (!validVerdict(result)) return await finishUnranked();
+      hostVerdict = { ...sanitizeJudgeResponse(result), rubric: result.rubric };
+    } else {
+      const userFallacies = userArgs
+        .filter(a => a.fallacy && a.fallacy.detected && a.fallacy.type)
+        .map(a => a.fallacy.type.replace(/_/g, ' '));
+      const uniqueFallacies = [...new Set(userFallacies)];
+
+      // Keep each speaker's signals separate. Text features cannot verify factual claims.
+      const mlScoresText = 'Practice signals per speaker (0–100, heuristic, not fact-checked): ' +
+        JSON.stringify(userArgs.map(a => ({
+          speaker: a.speakerUserId || a.speaker,
+          scores: a.scores,
+        })));
+
+      let forfeitContext = '';
+      if (isForfeit) {
+        forfeitContext = `\n\nCRITICAL CONTEXT: The user FORFEITED the debate by ending it early before all rounds were completed. Therefore, you MUST declare the "ai" as the winner and heavily penalize the user's score for quitting early.`;
       }
+
+      const isGD = session.format === 'group_discussion';
+      const humanParticipants = (debate.participants || []).filter((p) => !p.isAI && p.userId);
+      const isMultiplayerGD = isGD && humanParticipants.length > 1;
+
+      const participantIds = humanParticipants.map(p => p.userId.toString());
+      if (isMultiplayerGD && participantIds.some(id =>
+        !userArgs.some(a => a.speakerUserId?.toString() === id))) return await finishUnranked();
+      const gdPromptContext = isGD
+        ? ' Give transcript-based practice feedback only. Never predict hiring, selection or timing.'
+          + (isMultiplayerGD ? ' Include participantVerdicts keyed by these IDs: ' + participantIds.join(', ')
+            + '. Each value must use the same result schema and evaluate only that speaker.' : '')
+        : '';
+
+      const judgeContext = `You are an impartial debate judge and practice coach.
+  Review this complete debate transcript and score both sides.${forfeitContext}${gdPromptContext}
+
+  TOPIC: ${session.topic}
+  USER POSITION: ${session.userSide}
+  AI POSITION: ${session.aiPosition}
+  FORMAT: ${session.format}
+
+  FULL TRANSCRIPT:
+  ${debate.arguments.map(a =>
+    `[${a.speakerUserId || a.speaker}]: ${a.content}`
+  ).join('\n\n')}
+  ${mlScoresText}`;
+      const judgePrompt = `${judgeContext}
+
+  Provide a strict but constructive report card for the user.
+  Identify their strongest points, their weakest habits, grammatical mistakes, and the exact things they must improve next time.
+  The following fallacies were identified by our ML model during the debate: ${uniqueFallacies.length ? uniqueFallacies.join(', ') : 'None detected'}. You MUST incorporate these into your critique and include them in the JSON output under 'fallacies' if they appear in the transcript.
+  Do not soften recurring weaknesses. If the same weakness appears multiple times, stress that they must fix it.
+
+  Respond ONLY in this JSON format:
+  {
+    "reportCardHeadline": "Your clearest weakness tonight was weak rebuttal targeting.",
+    "userScore": 72,
+    "aiScore": 68,
+    "winner": ${isForfeit ? '"ai"' : '"user"'},
+    "feedback": "The user demonstrated stronger evidence use...",
+    "userStrengths": "Clear structure, good use of statistics...",
+    "userWeaknesses": "Could improve rebuttal directness...",
+    "areasToImprove": ["Rebuttals need more evidence", "Avoid ad hominem attacks"],
+    "grammarMistakes": ["'their' instead of 'there'", "missing commas in compound sentences"],
+    "fallacies": []
+  }
+  Use integer scores from 0 to 100. Higher score wins, equal scores draw, forfeits lose.
+  Use "user", "ai" or "draw" for winner. Never copy example values.`;
+
+      const started = Date.now();
+      let raw;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let judgeText = '';
+        try {
+          for await (const chunk of aiOrchestrator.streamResponse(
+            { ...session, judging: true, singleJudge: !isMultiplayerGD, judgeContext, round: 1, conversationHistory: [] },
+            attempt ? judgePrompt + '\nReturn one valid JSON object only. Check that the winner agrees with the scores.' : judgePrompt
+          )) judgeText += chunk;
+        } catch (llmErr) {
+          secLogger.warn('[WS] Judge unavailable:', llmErr.message);
+          return await finishUnranked();
+        }
+        try {
+          raw = JSON.parse(judgeText.trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/gi, ''));
+        } catch {
+          raw = null;
+        }
+        const valid = isMultiplayerGD
+          ? participantIds.includes(session.userId) && participantIds.every(id => validVerdict(raw?.participantVerdicts?.[id], isForfeit))
+          : validVerdict(raw, isForfeit);
+        if (valid) break;
+        secLogger.warn('[WS] Invalid judge output on attempt ' + (attempt + 1));
+        if (attempt || Date.now() - started > 15000) return await finishUnranked();
+      }
+      if (isMultiplayerGD) {
+        for (const p of humanParticipants) {
+          const id = p.userId.toString();
+          const verdict = sanitizeJudgeResponse(raw.participantVerdicts[id]);
+          participantVerdicts[id] = verdict;
+          p.score = verdict.userScore;
+          p.feedback = verdict.feedback;
+          p.judgeScoreSnapshot = verdict;
+        }
+      }
+      hostVerdict = isMultiplayerGD ? participantVerdicts[session.userId] : sanitizeJudgeResponse(raw);
     }
-    const hostVerdict = isMultiplayerGD ? participantVerdicts[session.userId] : sanitizeJudgeResponse(raw);
-    if (blind) hostVerdict.rubric = raw.rubric;
     const claimed = await Debate.findOneAndUpdate(
       { _id: debateId, userId: session.userId, endedAt: null, status: { $ne: 'completed' } },
       { ...recovered, judgeScore: hostVerdict, participants: debate.participants, currentPhase: 'judging', status: 'completed' }
@@ -1520,7 +1528,7 @@ async function callMLService(path, data, method = 'POST') {
 /* ═══════════════════════════════════════════════════════════════
    Helper: Persist one debate turn to MongoDB
 ═══════════════════════════════════════════════════════════════ */
-async function saveTurnToMongo(debateId, userText, aiText, round, scores, fallacy, speakerUserId = null, speakerName = null) {
+async function saveTurnToMongo(debateId, userText, aiText, round, scores, fallacy, speakerUserId = null, speakerName = null, aiScores = null) {
   const userArg = {
     speaker:       'user',
     speakerName:   speakerName || null,
@@ -1544,6 +1552,9 @@ async function saveTurnToMongo(debateId, userText, aiText, round, scores, fallac
   const aiArg = {
     speaker:    'ai',
     content:    aiText,
+    ...(validTurn(aiScores) ? { scores: {
+      logic: aiScores.logic, evidence: aiScores.evidence, clarity: aiScores.clarity, overall: aiScores.overall,
+    } } : {}),
     turnNumber: round,
   };
 

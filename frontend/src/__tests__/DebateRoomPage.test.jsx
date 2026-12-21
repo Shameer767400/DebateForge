@@ -166,6 +166,17 @@ describe('DebateRoomPage topbar controls and end-debate score display', () => {
     expect(screen.getByText('68')).toBeInTheDocument();
   });
 
+  it('explains the three saved practice marks and keeps historical rubrics distinct', async () => {
+    renderDebateRoom();
+    await screen.findByRole('button', { name: /End Debate/i });
+    act(() => latestOnEvent('judge_verdict', {
+      winner: 'draw', userScore: 68, aiScore: 68,
+      rubric: ['reasoning', 'support', 'clarity'].map(criterion => ({ criterion, user: 68, ai: 68 })),
+    }));
+    expect(screen.getByRole('table', { name: /Mean of three marks/ })).toBeInTheDocument();
+    expect(screen.getByText(/Facts and rebuttal quality are unverified/)).toBeInTheDocument();
+  });
+
   it('recovers and shows score via polling without page refresh if judge_verdict socket event is missed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderDebateRoom();

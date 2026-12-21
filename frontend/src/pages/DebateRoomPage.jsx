@@ -36,6 +36,13 @@ import '../styles/judge-verdict.css';
 
 const rubricLabels = { reasoning: 'Reasoning', support: 'Evidence', engagement: 'Rebuttals', clarity: 'Clarity' };
 
+function scoreCaption(rows) {
+  return rows?.length === 3
+    ? 'Practice score · Mean of three marks out of 100'
+    : 'How each side scored · 25 points per category';
+}
+const practiceNote = 'Both sides use the same text signals. Repeated arguments earn no extra points. Evidence marks reflect examples and citation cues. Facts and rebuttal quality are unverified.';
+
 function escapeHtml(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -87,9 +94,9 @@ function generateReportCardPDF(judgeVerdict, debateInfo, messages) {
   const focusItems = (judgeVerdict.savedFocusAreas || [])
     .slice(0, 6).map(f => `<li>${escapeHtml(f)}</li>`).join('');
 
-  const breakdown = judgeVerdict.rubric?.length === 4 ? `
+  const breakdown = [3, 4].includes(judgeVerdict.rubric?.length) ? `
     <table style="width:100%; text-align:left">
-      <caption>How each side scored · 25 points per category</caption>
+      <caption>${scoreCaption(judgeVerdict.rubric)}</caption>
       <thead><tr><th>Category</th><th>You</th><th>AI</th></tr></thead>
       <tbody>${judgeVerdict.rubric.map(row => `<tr><th>${escapeHtml(rubricLabels[row.criterion])}</th><td>${escapeHtml(row.user)}</td><td>${escapeHtml(row.ai)}</td></tr>`).join('')}</tbody>
     </table>` : '';
@@ -170,6 +177,7 @@ ${judgeVerdict.reportCardHeadline ? `<div class="headline">${escapeHtml(judgeVer
 </div>
 
 ${breakdown}
+${judgeVerdict.rubric?.length === 3 ? `<p>${practiceNote}</p>` : ''}
 
 ${judgeVerdict.feedback ? `<div class="section"><div class="section-title">Judge's Feedback</div><div class="text-block">${escapeHtml(judgeVerdict.feedback)}</div></div>` : ''}
 
@@ -2066,9 +2074,9 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
               </div>
             </div>
 
-            {judgeVerdict.rubric?.length === 4 && (
+            {[3, 4].includes(judgeVerdict.rubric?.length) && (
               <table className="judge-rubric">
-                <caption>How each side scored · 25 points per category</caption>
+                <caption>{scoreCaption(judgeVerdict.rubric)}</caption>
                 <thead><tr><th scope="col">Category</th><th scope="col">You</th><th scope="col">AI</th></tr></thead>
                 <tbody>
                   {judgeVerdict.rubric.map(row => (
@@ -2080,6 +2088,8 @@ _4-Seat Campus GD Arena · English & Telugu Support_`;
                 </tbody>
               </table>
             )}
+
+            {judgeVerdict.rubric?.length === 3 && <p className="judge-feedback-text">{practiceNote}</p>}
 
             {judgeVerdict.participantVerdicts && Object.keys(judgeVerdict.participantVerdicts).length > 1 && (
               <div style={{

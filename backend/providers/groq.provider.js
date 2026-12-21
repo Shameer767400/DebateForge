@@ -63,7 +63,7 @@ class GroqProvider extends BaseProvider {
         const response = await axios.post(this.apiUrl, {
           model: this.model,
           messages,
-          max_tokens: session.blind ? 850 : session.judging ? 2400 : 500,
+          max_tokens: session.judging ? 2400 : 500,
           temperature: session.judging ? 0 : 0.7,
         }, {
           headers: {
@@ -76,7 +76,7 @@ class GroqProvider extends BaseProvider {
         // Accelerate only with recent headroom on both provider counters.
         // Any 429 locks the whole process back to conservative pacing.
         const h = response.headers;
-        this.fastUntil = Number(h?.['x-ratelimit-remaining-tokens']) >= 12000 &&
+        this.fastUntil = Number(h?.['x-ratelimit-remaining-tokens']) >= 6000 &&
           Number(h?.['x-ratelimit-remaining-requests']) >= 40 ? Date.now() + 15000 : 0;
 
         const text = response.data?.choices?.[0]?.message?.content;
@@ -133,21 +133,14 @@ class GroqProvider extends BaseProvider {
       ja: 'Japanese', ko: 'Korean', ru: 'Russian',
     };
     const history = (session.conversationHistory || []).slice(-6);
-    const previousAiReplies = history
-      .filter(m => m.role === 'assistant')
-      .map(m => m.content)
-      .slice(-3);
-
     // For non-English debates: strongly instruct Groq to respond in target language
     const langInstruction = lang !== 'en' && langNames[lang]
       ? `\n\nIMPORTANT: The user is debating in ${langNames[lang]}. Respond in ${langNames[lang]} if possible.`
       : '';
 
-    const systemPrompt = buildSystemPrompt(session) +
-      langInstruction +
-      (previousAiReplies.length > 0
-        ? `\n\n=== YOUR PREVIOUS RESPONSES (DO NOT REPEAT THESE) ===\n${previousAiReplies.map((r, i) => `Round ${i + 1}: ${r.slice(0, 100)}...`).join('\n')}`
-        : '');
+    const systemPrompt = buildSystemPrompt(session) + langInstruction +
+      (!session.judging && session.format === 'freeform'
+        ? '\nUse two short sentences, at most 45 words. Address one claim directly.' : '');
 
     const messages = [
       { role: 'system', content: systemPrompt },

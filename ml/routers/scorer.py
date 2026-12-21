@@ -21,7 +21,6 @@ Technology Stack:
 """
 
 import math
-import random
 import re
 from typing import List, Dict
 
@@ -202,6 +201,19 @@ def _spacy_features(text: str) -> Dict:
         return {}
 
 
+# Require a substantive claim around scoring cues. A list of signal words,
+# percentages and dates on its own does not provide reasoning or support.
+_CUES = set("because therefore thus hence consequently however research study studies report survey data evidence example instance consider according shows conclusion proves".split())
+_FUNCTION_WORDS = set("a an and or but the i am is are was were it this that for from as of on to in with so very just".split())
+
+
+def _cue_list(text: str) -> bool:
+    tokens = re.findall(r"[^\W\d_]+", text.casefold())
+    signals = sum(word in _CUES for word in tokens)
+    content = set(tokens) - _CUES - _FUNCTION_WORDS
+    return (signals >= 3 and signals > len(content) and len(content) < 4) or (not content and bool(re.search(r"\d", text)))
+
+
 def extract_features(argument: str, topic: str, context: List[str]):
     text_lower = argument.lower()
 
@@ -258,11 +270,14 @@ def extract_features(argument: str, topic: str, context: List[str]):
 
         return int(round(logic_score)), int(round(evidence_score)), int(round(clarity_score)), sentiment
 
+    if _cue_list(argument):
+        return 10, 5, 15, sentiment
+
     # ── Latin-script (English, French, Spanish, etc.) ──────────────────────
     # LOGIC FEATURES
-    has_causal = any(marker in text_lower for marker in CAUSAL_MARKERS)
-    has_contrast = any(marker in text_lower for marker in CONTRAST_MARKERS)
-    has_conclusion = any(marker in text_lower for marker in CONCLUSION_MARKERS)
+    has_causal = any(re.search(r"\b" + re.escape(marker) + r"\b", text_lower) for marker in CAUSAL_MARKERS)
+    has_contrast = any(re.search(r"\b" + re.escape(marker) + r"\b", text_lower) for marker in CONTRAST_MARKERS)
+    has_conclusion = any(re.search(r"\b" + re.escape(marker) + r"\b", text_lower) for marker in CONCLUSION_MARKERS)
 
     structure_score = 0
     if sentence_count >= 3:
@@ -302,7 +317,7 @@ def extract_features(argument: str, topic: str, context: List[str]):
         or re.search(r"\b\d+\s*(million|billion|thousand)\b", argument, re.IGNORECASE)
     )
     has_citation = any(
-        phrase in text_lower
+        re.search(r"\b" + re.escape(phrase) + r"\b", text_lower)
         for phrase in [
             "study",
             "research",
@@ -314,7 +329,7 @@ def extract_features(argument: str, topic: str, context: List[str]):
         ]
     )
     has_example = any(
-        phrase in text_lower
+        re.search(r"\b" + re.escape(phrase) + r"\b", text_lower)
         for phrase in [
             "for example",
             "for instance",
@@ -323,7 +338,6 @@ def extract_features(argument: str, topic: str, context: List[str]):
             "consider",
         ]
     )
-    has_year = bool(re.search(r"\b(19|20)\d{2}\b", argument))
 
     evidence_score = 30
     if has_percentage:
@@ -333,8 +347,6 @@ def extract_features(argument: str, topic: str, context: List[str]):
     if has_example:
         evidence_score += 15
     if has_number:
-        evidence_score += 10
-    if has_year:
         evidence_score += 10
 
     # SpaCy NLP bonus: named entities suggest concrete evidence
